@@ -1,9 +1,12 @@
 import { Injectable } from '@nestjs/common';
 
+import { StorytimeAuthorService } from '../shared/storytime-author.service';
 import { StorytimeStoryMapper } from '../stories/storytime-story.mapper';
 import { StorytimeStoryService } from '../stories/storytime-story.service';
 import { ArcMembershipDto } from './dto/arc.dto';
+import { InvitableStoryDto } from './dto/invitable-story.dto';
 import { StorytimeArcStoryEntity } from './entities/storytime-arc-story.entity';
+import { InvitableStory } from './storytime-arc-membership.service';
 import { StorytimeArcMapper } from './storytime-arc.mapper';
 
 /**
@@ -24,11 +27,13 @@ export class StorytimeArcMembershipPresenter {
    * @param _storyService - Resolves the Stories a membership names.
    * @param _mapper - Maps memberships to their response shape.
    * @param _storyMapper - Maps those Stories to their reader-facing shape.
+   * @param _authorService - Names whoever wrote a Story.
    */
   constructor(
     private readonly _storyService: StorytimeStoryService,
     private readonly _mapper: StorytimeArcMapper,
     private readonly _storyMapper: StorytimeStoryMapper,
+    private readonly _authorService: StorytimeAuthorService,
   ) {}
 
   /**
@@ -57,5 +62,30 @@ export class StorytimeArcMembershipPresenter {
         stories.map(story => [story.id, this._storyMapper.toPublic(story)]),
       ),
     );
+  }
+
+  /**
+   * Names the Stories a curator could invite, with who wrote each.
+   *
+   * The author is what tells two Stories with the same title apart, which is
+   * the commonest reason a title search needs a second look.
+   *
+   * @param candidates - The Stories found, and whether each is in the Arc.
+   * @returns The Stories as readers see them.
+   */
+  async invitableStories(
+    candidates: InvitableStory[],
+  ): Promise<InvitableStoryDto[]> {
+    const authors = await this._authorService.findAuthors(
+      candidates.map(candidate => candidate.story.ownerUserId),
+    );
+
+    return candidates.map(candidate => ({
+      story: this._storyMapper.toPublic(
+        candidate.story,
+        authors.get(candidate.story.ownerUserId) ?? null,
+      ),
+      isInArc: candidate.isInArc,
+    }));
   }
 }

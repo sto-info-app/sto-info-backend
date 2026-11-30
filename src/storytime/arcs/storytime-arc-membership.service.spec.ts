@@ -1,15 +1,18 @@
 import {
   BadRequestException,
   ForbiddenException,
+  GoneException,
   Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 
+import { ArcCapability } from '../collaboration/storytime-arc-capability.enum';
 import { ArcMembershipStatus } from '../enums/arc-membership-status.enum';
 import { StorytimeActivityType } from '../enums/storytime-activity-type.enum';
 import { StorytimeActivityFeedService } from '../social/storytime-activity-feed.service';
+import { StorytimeStoryEntity } from '../stories/entities/storytime-story.entity';
 import { StorytimeStoryService } from '../stories/storytime-story.service';
 import { StorytimeArcStoryEntity } from './entities/storytime-arc-story.entity';
 import { StorytimeArcMembershipService } from './storytime-arc-membership.service';
@@ -28,7 +31,13 @@ describe('StorytimeArcMembershipService', () => {
     findEditableOrFail: jest.Mock;
     nextOrderIndex: jest.Mock;
   };
-  let storyService: { findOwnedOrFail: jest.Mock };
+  let storyService: {
+    findOwnedOrFail: jest.Mock;
+    findPublicByIds: jest.Mock;
+    findPublicByTitle: jest.Mock;
+    findPublicBySlug: jest.Mock;
+    findPublicByRetiredSlug: jest.Mock;
+  };
   let feedService: { recordQuietly: jest.Mock };
 
   const curatorId = 'e6d3a1b2-0000-4000-8000-000000000001';
@@ -104,6 +113,11 @@ describe('StorytimeArcMembershipService', () => {
     };
     storyService = {
       findOwnedOrFail: jest.fn().mockResolvedValue({ id: storyId }),
+      // Published unless a test says otherwise.
+      findPublicByIds: jest.fn().mockResolvedValue([{ id: storyId }]),
+      findPublicByTitle: jest.fn().mockResolvedValue([]),
+      findPublicBySlug: jest.fn().mockResolvedValue(null),
+      findPublicByRetiredSlug: jest.fn().mockResolvedValue(null),
     };
     feedService = { recordQuietly: jest.fn().mockResolvedValue(undefined) };
 
@@ -135,6 +149,165 @@ describe('StorytimeArcMembershipService', () => {
     expect(service).toBeDefined();
   });
 
+  describe('finding a Story to invite', () => {
+    /**
+     * Builds a public Story.
+     *
+     * @param id - Its identifier.
+     * @returns The Story entity.
+     */
+    const story = (id: string): StorytimeStoryEntity =>
+      Object.assign(new StorytimeStoryEntity(), {
+        id,
+        slug: 'the-long-way-home',
+        title: 'The Long Way Home',
+      });
+
+    it('searches published Stories by title', async () => {
+      storyService.findPublicByTitle.mockResolvedValue([story(storyId)]);
+
+      const found = await service.findInvitableStories(
+        arcId,
+        curatorId,
+        'long way',
+      );
+
+      expect(storyService.findPublicByTitle).toHaveBeenCalledWith('long way');
+      expect(storyService.findPublicBySlug).not.toHaveBeenCalled();
+      expect(found).toEqual([{ story: story(storyId), isInArc: false }]);
+    });
+
+    it('needs permission to manage the Arc’s Stories', async () => {
+      await service.findInvitableStories(arcId, curatorId, 'long way');
+
+      expect(arcService.findEditableOrFail).toHaveBeenCalledWith(
+        arcId,
+        curatorId,
+        ArcCapability.MANAGE_STORIES,
+      );
+    });
+
+    it('refuses a caller who may not manage the Arc’s Stories', async () => {
+      arcService.findEditableOrFail.mockRejectedValue(new ForbiddenException());
+
+      await expect(
+        service.findInvitableStories(arcId, strangerId, 'long way'),
+      ).rejects.toThrow(ForbiddenException);
+      expect(storyService.findPublicByTitle).not.toHaveBeenCalled();
+    });
+
+    it('finds nothing without asking about memberships', async () => {
+      await expect(
+        service.findInvitableStories(arcId, curatorId, 'nothing like it'),
+      ).resolves.toEqual([]);
+      expect(membershipRepository.find).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        'a full address',
+        'https://startrekonline.info/storytime/stories/the-long-way-home',
+      ],
+      ['a bare path', '/storytime/stories/the-long-way-home'],
+      [
+        'a link to one of its Chapters',
+        'https://startrekonline.info/storytime/stories/the-long-way-home/chapters/one',
+      ],
+      [
+        'a link in capitals',
+        'https://startrekonline.info/storytime/stories/The-Long-Way-Home',
+      ],
+    ])('finds a Story by %s', async (_kind, link) => {
+      storyService.findPublicBySlug.mockResolvedValue(story(storyId));
+
+      const found = await service.findInvitableStories(arcId, curatorId, link);
+
+      expect(storyService.findPublicBySlug).toHaveBeenCalledWith(
+        'the-long-way-home',
+      );
+      expect(storyService.findPublicByTitle).not.toHaveBeenCalled();
+      expect(found).toHaveLength(1);
+    });
+
+    // A link copied before the Story was renamed is the likeliest one to be
+    // pasted.
+    it('finds a Story by a slug it has since moved on from', async () => {
+      storyService.findPublicByRetiredSlug.mockResolvedValue(story(storyId));
+
+      const found = await service.findInvitableStories(
+        arcId,
+        curatorId,
+        '/storytime/stories/an-older-name',
+      );
+
+      expect(storyService.findPublicByRetiredSlug).toHaveBeenCalledWith(
+        'an-older-name',
+      );
+      expect(found).toHaveLength(1);
+    });
+
+    it('finds nothing at a link no public Story has', async () => {
+      await expect(
+        service.findInvitableStories(
+          arcId,
+          curatorId,
+          '/storytime/stories/a-draft',
+        ),
+      ).resolves.toEqual([]);
+    });
+
+    it('finds nothing at the link of a removed Story', async () => {
+      storyService.findPublicBySlug.mockRejectedValue(
+        new GoneException('This Story has been removed by an administrator.'),
+      );
+
+      await expect(
+        service.findInvitableStories(
+          arcId,
+          curatorId,
+          '/storytime/stories/taken-down',
+        ),
+      ).resolves.toEqual([]);
+    });
+
+    it('lets any other failure through', async () => {
+      storyService.findPublicBySlug.mockRejectedValue(new Error('db down'));
+
+      await expect(
+        service.findInvitableStories(
+          arcId,
+          curatorId,
+          '/storytime/stories/the-long-way-home',
+        ),
+      ).rejects.toThrow('db down');
+    });
+
+    it('says which Stories are already in the Arc or waiting to join', async () => {
+      const otherId = 'e6d3a1b2-0000-4000-8000-0000000000dd';
+      storyService.findPublicByTitle.mockResolvedValue([
+        story(storyId),
+        story(otherId),
+      ]);
+      membershipRepository.find.mockResolvedValue([{ storyId }]);
+
+      const found = await service.findInvitableStories(
+        arcId,
+        curatorId,
+        'long way',
+      );
+
+      expect(found.map(candidate => candidate.isInArc)).toEqual([true, false]);
+      expect(membershipRepository.find).toHaveBeenCalledWith({
+        where: {
+          arcId,
+          storyId: expect.anything(),
+          membershipStatus: expect.anything(),
+        },
+        select: { storyId: true },
+      });
+    });
+  });
+
   // Inclusion is agreed by both sides. Which side still has to agree depends
   // on who started it — that symmetry is the whole point of the workflow.
   describe('opening a membership', () => {
@@ -151,6 +324,28 @@ describe('StorytimeArcMembershipService', () => {
       expect(membership.requestedByUserId).toBe(curatorId);
       expect(membership.approvedByUserId).toBeNull();
       expect(membership.approvedAt).toBeNull();
+    });
+
+    // A curator can only have found somebody else's Story by its title or
+    // link, and neither reaches a draft (sc-1526).
+    it('refuses to invite somebody else’s unpublished Story', async () => {
+      storyService.findPublicByIds.mockResolvedValue([]);
+
+      await expect(service.invite(arcId, storyId, curatorId)).rejects.toThrow(
+        'Only a published Story can be invited. Find it by its title or link.',
+      );
+      expect(storyService.findPublicByIds).toHaveBeenCalledWith([storyId]);
+      expect(membershipRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('lets a curator add their own Story before it is published', async () => {
+      arrangeOwnership({ author: curatorId });
+      storyService.findPublicByIds.mockResolvedValue([]);
+
+      const membership = await service.invite(arcId, storyId, curatorId);
+
+      expect(membership.membershipStatus).toBe(ArcMembershipStatus.APPROVED);
+      expect(storyService.findPublicByIds).not.toHaveBeenCalled();
     });
 
     it('leaves an owner’s request waiting on the curator', async () => {

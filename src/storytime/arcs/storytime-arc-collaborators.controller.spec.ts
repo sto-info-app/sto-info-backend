@@ -19,12 +19,21 @@ describe('StorytimeArcCollaboratorsController', () => {
     accept: jest.Mock;
     decline: jest.Mock;
     revoke: jest.Mock;
+    findInvitableMembers: jest.Mock;
+    findUsernamesFor: jest.Mock;
   };
   let featureService: { assertFlagEnabled: jest.Mock };
 
   const userId = 'user-1';
   const arcId = 'arc-1';
   const collaboratorId = 'collaborator-1';
+  const username = 'captain.picard';
+
+  const invitableMember = {
+    username,
+    profilePicture100: null,
+    isCollaborator: false,
+  };
 
   const collaborator = Object.assign(new StorytimeArcCollaboratorEntity(), {
     id: collaboratorId,
@@ -49,6 +58,10 @@ describe('StorytimeArcCollaboratorsController', () => {
       accept: jest.fn().mockResolvedValue(collaborator),
       decline: jest.fn().mockResolvedValue(collaborator),
       revoke: jest.fn().mockResolvedValue(collaborator),
+      findInvitableMembers: jest.fn().mockResolvedValue([invitableMember]),
+      findUsernamesFor: jest
+        .fn()
+        .mockResolvedValue(new Map([['member-1', username]])),
     };
     featureService = {
       assertFlagEnabled: jest.fn().mockResolvedValue(undefined),
@@ -83,6 +96,7 @@ describe('StorytimeArcCollaboratorsController', () => {
     const result = await controller.findByArc(arcId, userId);
 
     expect(result).toHaveLength(1);
+    expect(result[0].username).toBe(username);
     expect(collaboratorService.findByArc).toHaveBeenCalledWith(arcId, userId);
   });
 
@@ -92,14 +106,52 @@ describe('StorytimeArcCollaboratorsController', () => {
     expect(collaboratorService.findPendingForUser).toHaveBeenCalledWith(userId);
   });
 
-  it('invites somebody', async () => {
-    await controller.invite(arcId, { userId: 'member-1' }, userId);
+  it('invites somebody by username, and names them back', async () => {
+    const result = await controller.invite(arcId, { username }, userId);
 
     expect(collaboratorService.invite).toHaveBeenCalledWith(
       arcId,
-      { userId: 'member-1' },
+      { username },
       userId,
     );
+    expect(result.username).toBe(username);
+  });
+
+  // A member who has closed their account since is still on the list, but
+  // there is no longer a name to give them.
+  it('names nobody when the member has gone', async () => {
+    collaboratorService.findUsernamesFor.mockResolvedValue(new Map());
+
+    const [result] = await controller.findByArc(arcId, userId);
+
+    expect(result.username).toBeNull();
+  });
+
+  describe('finding somebody to invite', () => {
+    it('passes the search term through', async () => {
+      const result = await controller.findInvitableMembers(
+        arcId,
+        { search: 'pic' },
+        userId,
+      );
+
+      expect(result).toEqual([invitableMember]);
+      expect(collaboratorService.findInvitableMembers).toHaveBeenCalledWith(
+        arcId,
+        userId,
+        'pic',
+      );
+    });
+
+    it('never answers with a user identifier', async () => {
+      const [found] = await controller.findInvitableMembers(
+        arcId,
+        { search: 'pic' },
+        userId,
+      );
+
+      expect(found).not.toHaveProperty('userId');
+    });
   });
 
   it('changes what a collaborator may do', async () => {
@@ -147,7 +199,11 @@ describe('StorytimeArcCollaboratorsController', () => {
     it.each([
       ['findByArc', () => controller.findByArc(arcId, userId)],
       ['findMyInvitations', () => controller.findMyInvitations(userId)],
-      ['invite', () => controller.invite(arcId, { userId: 'm' }, userId)],
+      ['invite', () => controller.invite(arcId, { username }, userId)],
+      [
+        'findInvitableMembers',
+        () => controller.findInvitableMembers(arcId, {}, userId),
+      ],
       ['update', () => controller.update(collaboratorId, {}, userId)],
       ['accept', () => controller.accept(collaboratorId, userId)],
       ['decline', () => controller.decline(collaboratorId, userId)],

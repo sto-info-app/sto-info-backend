@@ -6,6 +6,7 @@ import { ArcMembershipStatus } from '../enums/arc-membership-status.enum';
 import { ArcStatus } from '../enums/arc-status.enum';
 import { StorytimeImageSlot } from '../enums/storytime-image-slot.enum';
 import { StorytimeVisibility } from '../enums/storytime-visibility.enum';
+import { StorytimeAuthorService } from '../shared/storytime-author.service';
 import { StorytimeStoryEntity } from '../stories/entities/storytime-story.entity';
 import { StorytimeStoryMapper } from '../stories/storytime-story.mapper';
 import { StorytimeStoryService } from '../stories/storytime-story.service';
@@ -36,7 +37,9 @@ describe('StorytimeCreatorArcsController', () => {
     findApprovedByArc: jest.Mock;
     invite: jest.Mock;
     reorder: jest.Mock;
+    findInvitableStories: jest.Mock;
   };
+  let authorService: { findAuthors: jest.Mock };
   let storyService: { findVisibleByIds: jest.Mock };
   let featureService: { assertFlagEnabled: jest.Mock };
 
@@ -89,7 +92,9 @@ describe('StorytimeCreatorArcsController', () => {
       findApprovedByArc: jest.fn().mockResolvedValue([membership]),
       invite: jest.fn().mockResolvedValue(membership),
       reorder: jest.fn().mockResolvedValue([membership]),
+      findInvitableStories: jest.fn().mockResolvedValue([]),
     };
+    authorService = { findAuthors: jest.fn().mockResolvedValue(new Map()) };
     storyService = {
       findVisibleByIds: jest.fn().mockResolvedValue([
         Object.assign(new StorytimeStoryEntity(), {
@@ -117,6 +122,7 @@ describe('StorytimeCreatorArcsController', () => {
         StorytimeArcMapper,
         StorytimeStoryMapper,
         StorytimeArcMembershipPresenter,
+        { provide: StorytimeAuthorService, useValue: authorService },
         { provide: StorytimeFeatureService, useValue: featureService },
       ],
     }).compile();
@@ -183,6 +189,71 @@ describe('StorytimeCreatorArcsController', () => {
       [storyId],
       userId,
     );
+  });
+
+  describe('finding a Story to invite', () => {
+    const found = Object.assign(new StorytimeStoryEntity(), {
+      id: storyId,
+      slug: 'a-story',
+      title: 'A Story',
+      ownerUserId: 'author-1',
+      upVoteCount: 0,
+      downVoteCount: 0,
+    });
+
+    it('passes the title or link through', async () => {
+      await controller.findInvitableStories(
+        arcId,
+        { search: 'a story' },
+        userId,
+      );
+
+      expect(membershipService.findInvitableStories).toHaveBeenCalledWith(
+        arcId,
+        userId,
+        'a story',
+      );
+    });
+
+    // Two Stories can share a title; who wrote each is what tells them apart.
+    it('names each Story with its author', async () => {
+      membershipService.findInvitableStories.mockResolvedValue([
+        { story: found, isInArc: true },
+      ]);
+      authorService.findAuthors.mockResolvedValue(
+        new Map([
+          ['author-1', { username: 'captain.picard', publiclyVisible: true }],
+        ]),
+      );
+
+      const [result] = await controller.findInvitableStories(
+        arcId,
+        { search: 'a story' },
+        userId,
+      );
+
+      expect(authorService.findAuthors).toHaveBeenCalledWith(['author-1']);
+      expect(result.story.title).toBe('A Story');
+      expect(result.story.author).toEqual({
+        username: 'captain.picard',
+        publiclyVisible: true,
+      });
+      expect(result.isInArc).toBe(true);
+    });
+
+    it('names no author when there is nobody to name', async () => {
+      membershipService.findInvitableStories.mockResolvedValue([
+        { story: found, isInArc: false },
+      ]);
+
+      const [result] = await controller.findInvitableStories(
+        arcId,
+        { search: 'a story' },
+        userId,
+      );
+
+      expect(result.story.author).toBeNull();
+    });
   });
 
   it('invites a Story', async () => {
@@ -283,6 +354,10 @@ describe('StorytimeCreatorArcsController', () => {
       ['update', () => controller.update(arcId, {}, userId)],
       ['findStories', () => controller.findStories(arcId, userId)],
       ['invite', () => controller.invite(arcId, { storyId }, userId)],
+      [
+        'findInvitableStories',
+        () => controller.findInvitableStories(arcId, { search: 'x' }, userId),
+      ],
       [
         'reorder',
         () => controller.reorder(arcId, { membershipIds: ['a'] }, userId),

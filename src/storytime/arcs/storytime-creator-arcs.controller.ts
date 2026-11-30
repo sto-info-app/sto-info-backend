@@ -9,6 +9,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
   UploadedFile,
   UseFilters,
   UseGuards,
@@ -47,6 +48,10 @@ import {
 import { StorytimeFeatureService } from '../storytime-feature.service';
 import { ArcMembershipDto, ManagedArcDto } from './dto/arc.dto';
 import { CreateArcDto } from './dto/create-arc.dto';
+import {
+  InvitableStoriesQueryDto,
+  InvitableStoryDto,
+} from './dto/invitable-story.dto';
 import {
   ArcStoryDto,
   ReorderArcStoriesDto,
@@ -191,6 +196,36 @@ export class StorytimeCreatorArcsController {
   }
 
   /**
+   * Finds somebody else's Story to invite, by its title or a link to it.
+   *
+   * Only Stories a reader could reach are found. The curator's own Stories,
+   * published or not, are offered on the Arc's page already.
+   *
+   * @param arcId - The Arc.
+   * @param query - The title or link to look for.
+   * @param userId - The caller.
+   * @returns The matching Stories.
+   */
+  @Get(':arcId/invitable-stories')
+  @ApiOperation({ summary: 'Find a Story to invite into an Arc you curate' })
+  @ApiOkResponse({ type: [InvitableStoryDto] })
+  async findInvitableStories(
+    @Param('arcId', ParseUUIDPipe) arcId: string,
+    @Query() query: InvitableStoriesQueryDto,
+    @UserId() userId: string,
+  ): Promise<InvitableStoryDto[]> {
+    await this.assertEnabled();
+
+    return this._presenter.invitableStories(
+      await this._membershipService.findInvitableStories(
+        arcId,
+        userId,
+        query.search,
+      ),
+    );
+  }
+
+  /**
    * Invites a Story into an Arc.
    *
    * Joins outright when the curator wrote the Story themselves, because there
@@ -204,7 +239,10 @@ export class StorytimeCreatorArcsController {
   @Post(':arcId/stories')
   @ApiOperation({ summary: 'Invite a Story into an Arc you curate' })
   @ApiOkResponse({ type: [ArcMembershipDto] })
-  @ApiBadRequestResponse({ description: 'That Story is already in the Arc.' })
+  @ApiBadRequestResponse({
+    description:
+      'That Story is already in the Arc, or is somebody else’s and not published.',
+  })
   async invite(
     @Param('arcId', ParseUUIDPipe) arcId: string,
     @Body() dto: ArcStoryDto,
