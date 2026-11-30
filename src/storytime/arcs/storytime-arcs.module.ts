@@ -7,6 +7,7 @@ import { StorytimeContentModule } from '../content/storytime-content.module';
 import { StorytimeCrewModule } from '../crew/storytime-crew.module';
 import { StorytimeImagesModule } from '../images/storytime-images.module';
 import { StorytimeProgressModule } from '../progress/storytime-progress.module';
+import { StorytimeAuthorModule } from '../shared/storytime-author.module';
 import { StorytimeSocialModule } from '../social/storytime-social.module';
 import { StorytimeStoriesModule } from '../stories/storytime-stories.module';
 import { StorytimeFeatureService } from '../storytime-feature.service';
@@ -54,8 +55,9 @@ import { StorytimeCreatorArcsController } from './storytime-creator-arcs.control
     StorytimeTaggingModule,
 
     // Members are found and named by username the same way on an Arc as on a
-    // Story.
+    // Story, and Stories are named with their author when one is invited.
     StorytimeCrewModule,
+    StorytimeAuthorModule,
   ],
   controllers: [
     PublicStorytimeArcsController,
