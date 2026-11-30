@@ -41,6 +41,7 @@ import { InviteCollaboratorDto } from './dto/invite-collaborator.dto';
 import { UpdateCollaboratorDto } from './dto/update-collaborator.dto';
 import { UpdateCrewCreditDto } from './dto/update-crew-credit.dto';
 import { StorytimeCrewCreditEntity } from './entities/storytime-crew-credit.entity';
+import { StorytimeStoryCollaboratorEntity } from './entities/storytime-story-collaborator.entity';
 import { StorytimeCollaboratorService } from './storytime-collaborator.service';
 import { StorytimeCrewCreditService } from './storytime-crew-credit.service';
 import { StorytimeCrewMapper } from './storytime-crew.mapper';
@@ -90,7 +91,7 @@ export class StorytimeCrewController {
   ): Promise<CollaboratorDto[]> {
     await this.assertEnabled();
 
-    return this._mapper.toCollaboratorList(
+    return this.present(
       await this._collaboratorService.findByStory(storyId, userId),
     );
   }
@@ -111,8 +112,38 @@ export class StorytimeCrewController {
   ): Promise<CollaboratorDto[]> {
     await this.assertEnabled();
 
-    return this._mapper.toCollaboratorList(
+    return this.present(
       await this._collaboratorService.findPendingForUser(userId),
+    );
+  }
+
+  /**
+   * Finds members who could be invited to help write a Story.
+   *
+   * Answers with usernames only, as Credits does. An invitation names its
+   * member by username and the server resolves it, so nobody ever has to know
+   * another member's identifier.
+   *
+   * @param storyId - The Story.
+   * @param query - What to search by.
+   * @param userId - The caller.
+   * @returns The members worth offering.
+   */
+  @Get('stories/:storyId/invitable-members')
+  @ApiOperation({ summary: 'Find members you could invite to a Story' })
+  @ApiOkResponse({ type: [CreditableMemberDto] })
+  @ApiForbiddenResponse({ description: 'May not manage collaborators.' })
+  async findInvitableMembers(
+    @Param('storyId', ParseUUIDPipe) storyId: string,
+    @Query() query: CreditableMembersQueryDto,
+    @UserId() userId: string,
+  ): Promise<CreditableMemberDto[]> {
+    await this.assertEnabled();
+
+    return this._collaboratorService.findInvitableMembers(
+      storyId,
+      userId,
+      query.search,
     );
   }
 
@@ -135,7 +166,7 @@ export class StorytimeCrewController {
   ): Promise<CollaboratorDto> {
     await this.assertEnabled();
 
-    return this._mapper.toCollaborator(
+    return this.presentOne(
       await this._collaboratorService.invite(storyId, dto, userId),
     );
   }
@@ -158,7 +189,7 @@ export class StorytimeCrewController {
   ): Promise<CollaboratorDto> {
     await this.assertEnabled();
 
-    return this._mapper.toCollaborator(
+    return this.presentOne(
       await this._collaboratorService.updateCapabilities(
         collaboratorId,
         dto,
@@ -184,7 +215,7 @@ export class StorytimeCrewController {
   ): Promise<CollaboratorDto> {
     await this.assertEnabled();
 
-    return this._mapper.toCollaborator(
+    return this.presentOne(
       await this._collaboratorService.accept(collaboratorId, userId),
     );
   }
@@ -205,7 +236,7 @@ export class StorytimeCrewController {
   ): Promise<CollaboratorDto> {
     await this.assertEnabled();
 
-    return this._mapper.toCollaborator(
+    return this.presentOne(
       await this._collaboratorService.decline(collaboratorId, userId),
     );
   }
@@ -228,7 +259,7 @@ export class StorytimeCrewController {
   ): Promise<CollaboratorDto> {
     await this.assertEnabled();
 
-    return this._mapper.toCollaborator(
+    return this.presentOne(
       await this._collaboratorService.revoke(collaboratorId, userId),
     );
   }
@@ -379,6 +410,35 @@ export class StorytimeCrewController {
       await this._creditService.findRolesByIds([credit.roleId]),
       await this._creditService.findUsernamesFor([credit]),
     );
+
+    return mapped;
+  }
+
+  /**
+   * Maps collaborations, naming each member by username.
+   *
+   * @param collaborators - The collaborations.
+   * @returns The collaborations as the team sees them.
+   */
+  private async present(
+    collaborators: StorytimeStoryCollaboratorEntity[],
+  ): Promise<CollaboratorDto[]> {
+    return this._mapper.toCollaboratorList(
+      collaborators,
+      await this._collaboratorService.findUsernamesFor(collaborators),
+    );
+  }
+
+  /**
+   * Maps one collaboration, naming its member by username.
+   *
+   * @param collaborator - The collaboration.
+   * @returns The collaboration as the team sees it.
+   */
+  private async presentOne(
+    collaborator: StorytimeStoryCollaboratorEntity,
+  ): Promise<CollaboratorDto> {
+    const [mapped] = await this.present([collaborator]);
 
     return mapped;
   }

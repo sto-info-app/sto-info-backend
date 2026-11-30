@@ -20,6 +20,13 @@ export class CollaboratorDto {
   userId: string;
 
   @ApiProperty({
+    description:
+      'Their username, or null when they have closed their account since.',
+    nullable: true,
+  })
+  username: string | null;
+
+  @ApiProperty({
     description: 'What the owner calls this collaborator.',
     nullable: true,
   })

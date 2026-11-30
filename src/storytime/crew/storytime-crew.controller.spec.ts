@@ -23,6 +23,8 @@ describe('StorytimeCrewController', () => {
     accept: jest.Mock;
     decline: jest.Mock;
     revoke: jest.Mock;
+    findInvitableMembers: jest.Mock;
+    findUsernamesFor: jest.Mock;
   };
   let creditService: {
     create: jest.Mock;
@@ -93,6 +95,10 @@ describe('StorytimeCrewController', () => {
       accept: jest.fn().mockResolvedValue(collaborator),
       decline: jest.fn().mockResolvedValue(collaborator),
       revoke: jest.fn().mockResolvedValue(collaborator),
+      findInvitableMembers: jest.fn().mockResolvedValue([creditableMember]),
+      findUsernamesFor: jest
+        .fn()
+        .mockResolvedValue(new Map([['member-1', username]])),
     };
     creditService = {
       create: jest.fn().mockResolvedValue(credit),
@@ -138,6 +144,7 @@ describe('StorytimeCrewController', () => {
     const result = await controller.findCollaborators(storyId, userId);
 
     expect(result).toHaveLength(1);
+    expect(result[0].username).toBe(username);
     expect(collaboratorService.findByStory).toHaveBeenCalledWith(
       storyId,
       userId,
@@ -150,14 +157,52 @@ describe('StorytimeCrewController', () => {
     expect(collaboratorService.findPendingForUser).toHaveBeenCalledWith(userId);
   });
 
-  it('invites somebody', async () => {
-    await controller.invite(storyId, { userId: 'member-1' }, userId);
+  it('invites somebody by username, and names them back', async () => {
+    const result = await controller.invite(storyId, { username }, userId);
 
     expect(collaboratorService.invite).toHaveBeenCalledWith(
       storyId,
-      { userId: 'member-1' },
+      { username },
       userId,
     );
+    expect(result.username).toBe(username);
+  });
+
+  // A member who has closed their account since is still on the list, but
+  // there is no longer a name to give them.
+  it('names nobody when the member has gone', async () => {
+    collaboratorService.findUsernamesFor.mockResolvedValue(new Map());
+
+    const [result] = await controller.findCollaborators(storyId, userId);
+
+    expect(result.username).toBeNull();
+  });
+
+  describe('finding somebody to invite', () => {
+    it('passes the search term through', async () => {
+      const result = await controller.findInvitableMembers(
+        storyId,
+        { search: 'pic' },
+        userId,
+      );
+
+      expect(result).toEqual([creditableMember]);
+      expect(collaboratorService.findInvitableMembers).toHaveBeenCalledWith(
+        storyId,
+        userId,
+        'pic',
+      );
+    });
+
+    it('never answers with a user identifier', async () => {
+      const [found] = await controller.findInvitableMembers(
+        storyId,
+        { search: 'pic' },
+        userId,
+      );
+
+      expect(found).not.toHaveProperty('userId');
+    });
   });
 
   it('changes what a collaborator may do', async () => {
@@ -309,7 +354,11 @@ describe('StorytimeCrewController', () => {
         () => controller.findCollaborators(storyId, userId),
       ],
       ['findMyInvitations', () => controller.findMyInvitations(userId)],
-      ['invite', () => controller.invite(storyId, { userId: 'm' }, userId)],
+      ['invite', () => controller.invite(storyId, { username }, userId)],
+      [
+        'findInvitableMembers',
+        () => controller.findInvitableMembers(storyId, {}, userId),
+      ],
       [
         'updateCollaborator',
         () => controller.updateCollaborator(collaboratorId, {}, userId),

@@ -19,15 +19,19 @@ export class StorytimeCrewMapper {
    * something that does not exist.
    *
    * @param collaborator - The collaboration entity.
+   * @param usernames - The members' usernames, keyed by identifier. A member
+   *   missing from it has closed their account, and comes back unnamed.
    * @returns The collaboration as the team sees it.
    */
   toCollaborator(
     collaborator: StorytimeStoryCollaboratorEntity,
+    usernames: Map<string, string> = new Map(),
   ): CollaboratorDto {
     return {
       id: collaborator.id,
       storyId: collaborator.storyId,
       userId: collaborator.userId,
+      username: usernames.get(collaborator.userId) ?? null,
       collaborationRole: collaborator.collaborationRole,
       canEditStory: collaborator.canEditStory,
       canManageChapters: collaborator.canManageChapters,
@@ -45,12 +49,17 @@ export class StorytimeCrewMapper {
    * Maps several collaborations.
    *
    * @param collaborators - The collaboration entities.
+   * @param usernames - The members' usernames, keyed by identifier. A member
+   *   missing from it has closed their account, and comes back unnamed.
    * @returns The collaborations.
    */
   toCollaboratorList(
     collaborators: StorytimeStoryCollaboratorEntity[],
+    usernames: Map<string, string> = new Map(),
   ): CollaboratorDto[] {
-    return collaborators.map(collaborator => this.toCollaborator(collaborator));
+    return collaborators.map(collaborator =>
+      this.toCollaborator(collaborator, usernames),
+    );
   }
 
   /**

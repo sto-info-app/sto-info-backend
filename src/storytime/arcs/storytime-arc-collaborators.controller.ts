@@ -6,6 +6,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -21,11 +22,16 @@ import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { UserId } from 'src/auth/user-id.decorator';
 
 import { STORYTIME_FEATURE_FLAGS } from '../constants/storytime-feature.constants';
+import {
+  CreditableMemberDto,
+  CreditableMembersQueryDto,
+} from '../crew/dto/creditable-member.dto';
 import { StorytimeFeatureService } from '../storytime-feature.service';
 import {
   ArcCollaboratorDto,
   InviteArcCollaboratorDto,
 } from './dto/invite-arc-collaborator.dto';
+import { StorytimeArcCollaboratorEntity } from './entities/storytime-arc-collaborator.entity';
 import { StorytimeArcCollaboratorService } from './storytime-arc-collaborator.service';
 import { StorytimeArcMapper } from './storytime-arc.mapper';
 
@@ -71,7 +77,7 @@ export class StorytimeArcCollaboratorsController {
   ): Promise<ArcCollaboratorDto[]> {
     await this.assertEnabled();
 
-    return this._mapper.toArcCollaboratorList(
+    return this.present(
       await this._collaboratorService.findByArc(arcId, userId),
     );
   }
@@ -90,8 +96,38 @@ export class StorytimeArcCollaboratorsController {
   ): Promise<ArcCollaboratorDto[]> {
     await this.assertEnabled();
 
-    return this._mapper.toArcCollaboratorList(
+    return this.present(
       await this._collaboratorService.findPendingForUser(userId),
+    );
+  }
+
+  /**
+   * Finds members who could be invited to help with an Arc.
+   *
+   * Answers with usernames only, as Credits does. An invitation names its
+   * member by username and the server resolves it, so nobody ever has to know
+   * another member's identifier.
+   *
+   * @param arcId - The Arc.
+   * @param query - What to search by.
+   * @param userId - The caller.
+   * @returns The members worth offering.
+   */
+  @Get('arcs/:arcId/invitable-members')
+  @ApiOperation({ summary: 'Find members you could invite to an Arc' })
+  @ApiOkResponse({ type: [CreditableMemberDto] })
+  @ApiForbiddenResponse({ description: 'May not manage collaborators.' })
+  async findInvitableMembers(
+    @Param('arcId', ParseUUIDPipe) arcId: string,
+    @Query() query: CreditableMembersQueryDto,
+    @UserId() userId: string,
+  ): Promise<CreditableMemberDto[]> {
+    await this.assertEnabled();
+
+    return this._collaboratorService.findInvitableMembers(
+      arcId,
+      userId,
+      query.search,
     );
   }
 
@@ -114,7 +150,7 @@ export class StorytimeArcCollaboratorsController {
   ): Promise<ArcCollaboratorDto> {
     await this.assertEnabled();
 
-    return this._mapper.toArcCollaborator(
+    return this.presentOne(
       await this._collaboratorService.invite(arcId, dto, userId),
     );
   }
@@ -137,7 +173,7 @@ export class StorytimeArcCollaboratorsController {
   ): Promise<ArcCollaboratorDto> {
     await this.assertEnabled();
 
-    return this._mapper.toArcCollaborator(
+    return this.presentOne(
       await this._collaboratorService.updateCapabilities(
         collaboratorId,
         dto,
@@ -163,7 +199,7 @@ export class StorytimeArcCollaboratorsController {
   ): Promise<ArcCollaboratorDto> {
     await this.assertEnabled();
 
-    return this._mapper.toArcCollaborator(
+    return this.presentOne(
       await this._collaboratorService.accept(collaboratorId, userId),
     );
   }
@@ -184,7 +220,7 @@ export class StorytimeArcCollaboratorsController {
   ): Promise<ArcCollaboratorDto> {
     await this.assertEnabled();
 
-    return this._mapper.toArcCollaborator(
+    return this.presentOne(
       await this._collaboratorService.decline(collaboratorId, userId),
     );
   }
@@ -205,9 +241,38 @@ export class StorytimeArcCollaboratorsController {
   ): Promise<ArcCollaboratorDto> {
     await this.assertEnabled();
 
-    return this._mapper.toArcCollaborator(
+    return this.presentOne(
       await this._collaboratorService.revoke(collaboratorId, userId),
     );
+  }
+
+  /**
+   * Maps collaborations, naming each member by username.
+   *
+   * @param collaborators - The collaborations.
+   * @returns The collaborations as the team sees them.
+   */
+  private async present(
+    collaborators: StorytimeArcCollaboratorEntity[],
+  ): Promise<ArcCollaboratorDto[]> {
+    return this._mapper.toArcCollaboratorList(
+      collaborators,
+      await this._collaboratorService.findUsernamesFor(collaborators),
+    );
+  }
+
+  /**
+   * Maps one collaboration, naming its member by username.
+   *
+   * @param collaborator - The collaboration.
+   * @returns The collaboration as the team sees it.
+   */
+  private async presentOne(
+    collaborator: StorytimeArcCollaboratorEntity,
+  ): Promise<ArcCollaboratorDto> {
+    const [mapped] = await this.present([collaborator]);
+
+    return mapped;
   }
 
   /**

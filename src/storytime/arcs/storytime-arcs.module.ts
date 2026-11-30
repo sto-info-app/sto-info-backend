@@ -4,6 +4,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { NotificationModule } from '../../notification/notification.module';
 import { StorytimeCollaborationModule } from '../collaboration/storytime-collaboration.module';
 import { StorytimeContentModule } from '../content/storytime-content.module';
+import { StorytimeCrewModule } from '../crew/storytime-crew.module';
 import { StorytimeImagesModule } from '../images/storytime-images.module';
 import { StorytimeProgressModule } from '../progress/storytime-progress.module';
 import { StorytimeSocialModule } from '../social/storytime-social.module';
@@ -51,6 +52,10 @@ import { StorytimeCreatorArcsController } from './storytime-creator-arcs.control
     // routes that set tags: those ask an Arc who may edit it, and importing
     // them here would close the circle.
     StorytimeTaggingModule,
+
+    // Members are found and named by username the same way on an Arc as on a
+    // Story.
+    StorytimeCrewModule,
   ],
   controllers: [
     PublicStorytimeArcsController,
