@@ -2,8 +2,10 @@ import { Test, TestingModule } from '@nestjs/testing';
 
 import { ArcMembershipStatus } from '../enums/arc-membership-status.enum';
 import { ArcStatus } from '../enums/arc-status.enum';
+import { CollaborationInvitationStatus } from '../enums/collaboration-invitation-status.enum';
 import { StorytimeVisibility } from '../enums/storytime-visibility.enum';
 import { StoryDto } from '../stories/dto/story.dto';
+import { StorytimeArcCollaboratorEntity } from './entities/storytime-arc-collaborator.entity';
 import { StorytimeArcStoryEntity } from './entities/storytime-arc-story.entity';
 import { StorytimeArcEntity } from './entities/storytime-arc.entity';
 import { StorytimeArcMapper } from './storytime-arc.mapper';
@@ -167,6 +169,41 @@ describe('StorytimeArcMapper', () => {
 
     it('maps an empty Arc', () => {
       expect(mapper.toMembershipList([], new Map())).toEqual([]);
+    });
+  });
+
+  // So the team sees a name rather than an identifier (sc-1526).
+  describe('collaborators', () => {
+    const collaborator = Object.assign(new StorytimeArcCollaboratorEntity(), {
+      id: 'collaborator-1',
+      arcId: 'arc-1',
+      userId: 'member-1',
+      collaborationRole: null,
+      canEditArc: false,
+      canManageStories: true,
+      canManageCollaborators: false,
+      canPublish: false,
+      invitationStatus: CollaborationInvitationStatus.INVITED,
+      invitedByUserId: 'curator-1',
+      invitedAt: new Date('2026-05-01T10:00:00.000Z'),
+      acceptedAt: null,
+    });
+
+    it('names the member by username', () => {
+      const [dto] = mapper.toArcCollaboratorList(
+        [collaborator],
+        new Map([['member-1', 'captain.picard']]),
+      );
+
+      expect(dto.username).toBe('captain.picard');
+      expect(dto.canManageStories).toBe(true);
+    });
+
+    it('names nobody when no username is known', () => {
+      expect(mapper.toArcCollaborator(collaborator).username).toBeNull();
+      expect(
+        mapper.toArcCollaboratorList([collaborator])[0].username,
+      ).toBeNull();
     });
   });
 });

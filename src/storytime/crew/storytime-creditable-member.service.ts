@@ -11,7 +11,7 @@ import { StorytimeStoryCollaboratorEntity } from './entities/storytime-story-col
 const SEARCH_LIMIT = 20;
 
 /**
- * Finds the members a Story may credit, and resolves them by username.
+ * Finds the members a Story or Arc may name, and resolves them by username.
  *
  * Crediting has to name somebody, and the rest of the application refuses to
  * hand out user identifiers — the registry listing says so in as many words.
@@ -23,6 +23,9 @@ const SEARCH_LIMIT = 20;
  * already working on the Story has opted into being known to its creator, and
  * refusing to credit them because their public profile is switched off would
  * make the credits roll least accurate for the people who did the most.
+ *
+ * Inviting a collaborator to a Story or an Arc uses the same lookup, so a
+ * member can be found the same way wherever they are being named (sc-1526).
  */
 @Injectable()
 export class StorytimeCreditableMemberService {
@@ -50,7 +53,26 @@ export class StorytimeCreditableMemberService {
     storyId: string,
     search?: string,
   ): Promise<CreditableMemberDto[]> {
-    const collaboratorIds = await this.collaboratorUserIds(storyId);
+    return this.searchAmong(await this.collaboratorUserIds(storyId), search);
+  }
+
+  /**
+   * Finds members by username, alongside the people already on a piece of
+   * work.
+   *
+   * The Story search above is this with the Story's own collaborators. An Arc
+   * passes its collaborators instead, so a curator finds the same people a
+   * Story's creator would.
+   *
+   * @param collaboratorIds - The members already on the work, invitations
+   *   included. They may be found even with their public profile switched off.
+   * @param search - Part of a username to match, if any.
+   * @returns The matching members, collaborators first.
+   */
+  async searchAmong(
+    collaboratorIds: string[],
+    search?: string,
+  ): Promise<CreditableMemberDto[]> {
     const profiles = await this.findProfiles(collaboratorIds, search);
     const collaborators = new Set(collaboratorIds);
 

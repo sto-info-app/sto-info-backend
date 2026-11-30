@@ -17,9 +17,11 @@ import { NotificationService } from '../../notification/notification.service';
 import { StoryCapability } from '../collaboration/storytime-story-capability.enum';
 import { CollaborationInvitationStatus } from '../enums/collaboration-invitation-status.enum';
 import { StorytimeStoryService } from '../stories/storytime-story.service';
+import { CreditableMemberDto } from './dto/creditable-member.dto';
 import { InviteCollaboratorDto } from './dto/invite-collaborator.dto';
 import { UpdateCollaboratorDto } from './dto/update-collaborator.dto';
 import { StorytimeStoryCollaboratorEntity } from './entities/storytime-story-collaborator.entity';
+import { StorytimeCreditableMemberService } from './storytime-creditable-member.service';
 
 /**
  * Inviting people to help write a Story, and what happens next.
@@ -39,13 +41,57 @@ export class StorytimeCollaboratorService {
    * @param _collaboratorRepository - Repository of Story collaborators.
    * @param _storyService - Decides who may manage collaborators.
    * @param _notificationService - Tells somebody they have been invited.
+   * @param _memberService - Finds members, and resolves them by username.
    */
   constructor(
     @InjectRepository(StorytimeStoryCollaboratorEntity)
     private readonly _collaboratorRepository: Repository<StorytimeStoryCollaboratorEntity>,
     private readonly _storyService: StorytimeStoryService,
     private readonly _notificationService: NotificationService,
+    private readonly _memberService: StorytimeCreditableMemberService,
   ) {}
+
+  /**
+   * Finds the members who could be invited to a Story.
+   *
+   * The same people Credits offers: anybody with a public profile, and
+   * anybody already on the Story. Somebody else can still be invited by
+   * typing their exact username.
+   *
+   * @param storyId - The Story.
+   * @param actingUserId - The caller.
+   * @param search - Part of a username to match, if any.
+   * @returns The members worth offering.
+   * @throws ForbiddenException when the caller may not manage collaborators.
+   */
+  async findInvitableMembers(
+    storyId: string,
+    actingUserId: string,
+    search?: string,
+  ): Promise<CreditableMemberDto[]> {
+    await this._storyService.findEditableOrFail(
+      storyId,
+      actingUserId,
+      StoryCapability.MANAGE_COLLABORATORS,
+    );
+
+    return this._memberService.search(storyId, search);
+  }
+
+  /**
+   * Reads back the usernames of the members some collaborations name.
+   *
+   * @param collaborators - The collaborations.
+   * @returns A map from user identifier to username. A member who has closed
+   *   their account is missing from it.
+   */
+  findUsernamesFor(
+    collaborators: StorytimeStoryCollaboratorEntity[],
+  ): Promise<Map<string, string>> {
+    return this._memberService.findUsernames(
+      collaborators.map(collaborator => collaborator.userId),
+    );
+  }
 
   /**
    * Lists the collaborators on a Story.
@@ -95,7 +141,8 @@ export class StorytimeCollaboratorService {
    * @param dto - Who to invite and what they may do.
    * @param actingUserId - The caller.
    * @returns The invitation.
-   * @throws BadRequestException when inviting the owner or an existing member.
+   * @throws BadRequestException when no member has that username, or when
+   *   inviting the owner or an existing member.
    */
   async invite(
     storyId: string,
@@ -108,14 +155,18 @@ export class StorytimeCollaboratorService {
       StoryCapability.MANAGE_COLLABORATORS,
     );
 
-    if (dto.userId === story.ownerUserId) {
+    // Resolved only once the caller is known to be allowed to invite, so the
+    // route cannot be used to test whether a username exists.
+    const userId = await this._memberService.requireUserId(dto.username);
+
+    if (userId === story.ownerUserId) {
       throw new BadRequestException(
         'The owner of a Story is already able to do everything.',
       );
     }
 
     const existing = await this._collaboratorRepository.findOne({
-      where: { storyId, userId: dto.userId },
+      where: { storyId, userId },
     });
 
     if (
@@ -132,7 +183,7 @@ export class StorytimeCollaboratorService {
 
     Object.assign(collaborator, {
       storyId,
-      userId: dto.userId,
+      userId,
       collaborationRole: dto.collaborationRole ?? null,
       canEditStory: dto.canEditStory ?? false,
       canManageChapters: dto.canManageChapters ?? false,
@@ -153,7 +204,7 @@ export class StorytimeCollaboratorService {
     await this.notifyInvited(saved, story.title);
 
     this._logger.log(
-      `Member ${dto.userId} invited to Story ${storyId} by ${actingUserId}`,
+      `Member ${userId} invited to Story ${storyId} by ${actingUserId}`,
     );
 
     return saved;

@@ -1,4 +1,9 @@
-import { ForbiddenException, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 
@@ -11,6 +16,7 @@ import { StorytimeStoryEntity } from '../stories/entities/storytime-story.entity
 import { StorytimeStoryService } from '../stories/storytime-story.service';
 import { StorytimeStoryCollaboratorEntity } from './entities/storytime-story-collaborator.entity';
 import { StorytimeCollaboratorService } from './storytime-collaborator.service';
+import { StorytimeCreditableMemberService } from './storytime-creditable-member.service';
 
 describe('StorytimeCollaboratorService', () => {
   let service: StorytimeCollaboratorService;
@@ -25,6 +31,11 @@ describe('StorytimeCollaboratorService', () => {
     findAccessibleOrFail: jest.Mock;
   };
   let notificationService: { createNotification: jest.Mock };
+  let memberService: {
+    requireUserId: jest.Mock;
+    search: jest.Mock;
+    findUsernames: jest.Mock;
+  };
 
   const ownerId = 'e6d3a1b2-0000-4000-8000-000000000001';
   const memberId = 'e6d3a1b2-0000-4000-8000-000000000002';
@@ -87,6 +98,24 @@ describe('StorytimeCollaboratorService', () => {
       createNotification: jest.fn().mockResolvedValue(undefined),
     };
 
+    // Two known usernames; anything else is nobody, as the real lookup says.
+    memberService = {
+      requireUserId: jest.fn((username: string) => {
+        const known: Record<string, string> = {
+          'friend.member': memberId,
+          'the.owner': ownerId,
+        };
+
+        return known[username]
+          ? Promise.resolve(known[username])
+          : Promise.reject(
+              new BadRequestException(`No member is called '${username}'`),
+            );
+      }),
+      search: jest.fn().mockResolvedValue([]),
+      findUsernames: jest.fn().mockResolvedValue(new Map()),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         StorytimeCollaboratorService,
@@ -96,6 +125,10 @@ describe('StorytimeCollaboratorService', () => {
         },
         { provide: StorytimeStoryService, useValue: storyService },
         { provide: NotificationService, useValue: notificationService },
+        {
+          provide: StorytimeCreditableMemberService,
+          useValue: memberService,
+        },
       ],
     }).compile();
 
@@ -119,7 +152,7 @@ describe('StorytimeCollaboratorService', () => {
     it('invites somebody', async () => {
       const invited = await service.invite(
         storyId,
-        { userId: memberId, canManageChapters: true },
+        { username: 'friend.member', canManageChapters: true },
         ownerId,
       );
 
@@ -133,7 +166,7 @@ describe('StorytimeCollaboratorService', () => {
     it('grants nothing until it is accepted', async () => {
       const invited = await service.invite(
         storyId,
-        { userId: memberId, canManageChapters: true },
+        { username: 'friend.member', canManageChapters: true },
         ownerId,
       );
 
@@ -143,8 +176,38 @@ describe('StorytimeCollaboratorService', () => {
       expect(invited.acceptedAt).toBeNull();
     });
 
+    // Nobody can know another member's identifier, so an invitation names
+    // them by the username they display (sc-1526).
+    it('finds the member by their username', async () => {
+      await service.invite(storyId, { username: 'friend.member' }, ownerId);
+
+      expect(memberService.requireUserId).toHaveBeenCalledWith('friend.member');
+      expect(collaboratorRepository.findOne).toHaveBeenCalledWith({
+        where: { storyId, userId: memberId },
+      });
+    });
+
+    it('refuses a username nobody has', async () => {
+      await expect(
+        service.invite(storyId, { username: 'nobody.at.all' }, ownerId),
+      ).rejects.toThrow(BadRequestException);
+      expect(collaboratorRepository.save).not.toHaveBeenCalled();
+    });
+
+    // Otherwise the route would tell a stranger which usernames exist.
+    it('does not look the username up for a caller who may not invite', async () => {
+      storyService.findEditableOrFail.mockRejectedValue(
+        new ForbiddenException(),
+      );
+
+      await expect(
+        service.invite(storyId, { username: 'friend.member' }, strangerId),
+      ).rejects.toThrow(ForbiddenException);
+      expect(memberService.requireUserId).not.toHaveBeenCalled();
+    });
+
     it('needs permission to manage collaborators', async () => {
-      await service.invite(storyId, { userId: memberId }, ownerId);
+      await service.invite(storyId, { username: 'friend.member' }, ownerId);
 
       expect(storyService.findEditableOrFail).toHaveBeenCalledWith(
         storyId,
@@ -159,7 +222,7 @@ describe('StorytimeCollaboratorService', () => {
       );
 
       await expect(
-        service.invite(storyId, { userId: memberId }, strangerId),
+        service.invite(storyId, { username: 'friend.member' }, strangerId),
       ).rejects.toThrow(ForbiddenException);
     });
 
@@ -167,7 +230,7 @@ describe('StorytimeCollaboratorService', () => {
     it('never grants publishing', async () => {
       const invited = await service.invite(
         storyId,
-        { userId: memberId, canPublish: true },
+        { username: 'friend.member', canPublish: true },
         ownerId,
       );
 
@@ -177,7 +240,7 @@ describe('StorytimeCollaboratorService', () => {
     it('grants nothing by default', async () => {
       const invited = await service.invite(
         storyId,
-        { userId: memberId },
+        { username: 'friend.member' },
         ownerId,
       );
 
@@ -190,7 +253,7 @@ describe('StorytimeCollaboratorService', () => {
 
     it('refuses to invite the owner', async () => {
       await expect(
-        service.invite(storyId, { userId: ownerId }, ownerId),
+        service.invite(storyId, { username: 'the.owner' }, ownerId),
       ).rejects.toThrow(/already able to do everything/);
     });
 
@@ -198,7 +261,7 @@ describe('StorytimeCollaboratorService', () => {
       collaboratorRepository.findOne.mockResolvedValue(buildCollaborator());
 
       await expect(
-        service.invite(storyId, { userId: memberId }, ownerId),
+        service.invite(storyId, { username: 'friend.member' }, ownerId),
       ).rejects.toThrow(/already been invited/);
     });
 
@@ -210,7 +273,7 @@ describe('StorytimeCollaboratorService', () => {
       );
 
       await expect(
-        service.invite(storyId, { userId: memberId }, ownerId),
+        service.invite(storyId, { username: 'friend.member' }, ownerId),
       ).rejects.toThrow(/already been invited/);
     });
 
@@ -226,7 +289,7 @@ describe('StorytimeCollaboratorService', () => {
 
       const invited = await service.invite(
         storyId,
-        { userId: memberId },
+        { username: 'friend.member' },
         ownerId,
       );
 
@@ -238,7 +301,7 @@ describe('StorytimeCollaboratorService', () => {
     });
 
     it('tells the invited member', async () => {
-      await service.invite(storyId, { userId: memberId }, ownerId);
+      await service.invite(storyId, { username: 'friend.member' }, ownerId);
 
       expect(notificationService.createNotification).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -258,7 +321,7 @@ describe('StorytimeCollaboratorService', () => {
       );
 
       await expect(
-        service.invite(storyId, { userId: memberId }, ownerId),
+        service.invite(storyId, { username: 'friend.member' }, ownerId),
       ).resolves.toBeDefined();
     });
 
@@ -266,8 +329,59 @@ describe('StorytimeCollaboratorService', () => {
       notificationService.createNotification.mockRejectedValue('mail is down');
 
       await expect(
-        service.invite(storyId, { userId: memberId }, ownerId),
+        service.invite(storyId, { username: 'friend.member' }, ownerId),
       ).resolves.toBeDefined();
+    });
+  });
+
+  describe('finding members to invite', () => {
+    it('searches the same members Credits offers', async () => {
+      const matches = [
+        {
+          username: 'friend.member',
+          profilePicture100: null,
+          isCollaborator: false,
+        },
+      ];
+      memberService.search.mockResolvedValue(matches);
+
+      await expect(
+        service.findInvitableMembers(storyId, ownerId, 'friend'),
+      ).resolves.toBe(matches);
+      expect(memberService.search).toHaveBeenCalledWith(storyId, 'friend');
+    });
+
+    it('needs permission to manage collaborators', async () => {
+      await service.findInvitableMembers(storyId, ownerId);
+
+      expect(storyService.findEditableOrFail).toHaveBeenCalledWith(
+        storyId,
+        ownerId,
+        StoryCapability.MANAGE_COLLABORATORS,
+      );
+    });
+
+    it('refuses a caller who may not manage collaborators', async () => {
+      storyService.findEditableOrFail.mockRejectedValue(
+        new ForbiddenException(),
+      );
+
+      await expect(
+        service.findInvitableMembers(storyId, strangerId, 'friend'),
+      ).rejects.toThrow(ForbiddenException);
+      expect(memberService.search).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('naming collaborators', () => {
+    it('reads back the usernames of the members named', async () => {
+      const usernames = new Map([[memberId, 'friend.member']]);
+      memberService.findUsernames.mockResolvedValue(usernames);
+
+      await expect(
+        service.findUsernamesFor([buildCollaborator()]),
+      ).resolves.toBe(usernames);
+      expect(memberService.findUsernames).toHaveBeenCalledWith([memberId]);
     });
   });
 

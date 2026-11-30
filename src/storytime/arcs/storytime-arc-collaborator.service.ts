@@ -15,6 +15,8 @@ import { NotificationSeverity } from '../../notification/enums/notification-seve
 import { NotificationTarget } from '../../notification/enums/notification-target.enum';
 import { NotificationService } from '../../notification/notification.service';
 import { ArcCapability } from '../collaboration/storytime-arc-capability.enum';
+import { CreditableMemberDto } from '../crew/dto/creditable-member.dto';
+import { StorytimeCreditableMemberService } from '../crew/storytime-creditable-member.service';
 import { CollaborationInvitationStatus } from '../enums/collaboration-invitation-status.enum';
 import { InviteArcCollaboratorDto } from './dto/invite-arc-collaborator.dto';
 import { StorytimeArcCollaboratorEntity } from './entities/storytime-arc-collaborator.entity';
@@ -37,13 +39,65 @@ export class StorytimeArcCollaboratorService {
    * @param _collaboratorRepository - Repository of Arc collaborators.
    * @param _arcService - Decides who may manage collaborators.
    * @param _notificationService - Tells somebody they have been invited.
+   * @param _memberService - Finds members, and resolves them by username.
    */
   constructor(
     @InjectRepository(StorytimeArcCollaboratorEntity)
     private readonly _collaboratorRepository: Repository<StorytimeArcCollaboratorEntity>,
     private readonly _arcService: StorytimeArcService,
     private readonly _notificationService: NotificationService,
+    private readonly _memberService: StorytimeCreditableMemberService,
   ) {}
+
+  /**
+   * Finds the members who could be invited to help with an Arc.
+   *
+   * The same people a Story’s creator would find: anybody with a public
+   * profile, and anybody already on this Arc. Somebody else can still be
+   * invited by typing their exact username.
+   *
+   * @param arcId - The Arc.
+   * @param actingUserId - The caller.
+   * @param search - Part of a username to match, if any.
+   * @returns The members worth offering.
+   * @throws ForbiddenException when the caller may not manage collaborators.
+   */
+  async findInvitableMembers(
+    arcId: string,
+    actingUserId: string,
+    search?: string,
+  ): Promise<CreditableMemberDto[]> {
+    await this._arcService.findEditableOrFail(
+      arcId,
+      actingUserId,
+      ArcCapability.MANAGE_COLLABORATORS,
+    );
+
+    const collaborators = await this._collaboratorRepository.find({
+      where: { arcId },
+      select: { userId: true },
+    });
+
+    return this._memberService.searchAmong(
+      collaborators.map(collaborator => collaborator.userId),
+      search,
+    );
+  }
+
+  /**
+   * Reads back the usernames of the members some collaborations name.
+   *
+   * @param collaborators - The collaborations.
+   * @returns A map from user identifier to username. A member who has closed
+   *   their account is missing from it.
+   */
+  findUsernamesFor(
+    collaborators: StorytimeArcCollaboratorEntity[],
+  ): Promise<Map<string, string>> {
+    return this._memberService.findUsernames(
+      collaborators.map(collaborator => collaborator.userId),
+    );
+  }
 
   /**
    * Lists the collaborators on an Arc.
@@ -89,7 +143,8 @@ export class StorytimeArcCollaboratorService {
    * @param dto - Who to invite and what they may do.
    * @param actingUserId - The caller.
    * @returns The invitation.
-   * @throws BadRequestException when inviting the curator or an existing member.
+   * @throws BadRequestException when no member has that username, or when
+   *   inviting the curator or an existing member.
    */
   async invite(
     arcId: string,
@@ -102,14 +157,18 @@ export class StorytimeArcCollaboratorService {
       ArcCapability.MANAGE_COLLABORATORS,
     );
 
-    if (dto.userId === arc.ownerUserId) {
+    // Resolved only once the caller is known to be allowed to invite, so the
+    // route cannot be used to test whether a username exists.
+    const userId = await this._memberService.requireUserId(dto.username);
+
+    if (userId === arc.ownerUserId) {
       throw new BadRequestException(
         'The curator of an Arc is already able to do everything.',
       );
     }
 
     const existing = await this._collaboratorRepository.findOne({
-      where: { arcId, userId: dto.userId },
+      where: { arcId, userId },
     });
 
     if (
@@ -126,7 +185,7 @@ export class StorytimeArcCollaboratorService {
 
     Object.assign(collaborator, {
       arcId,
-      userId: dto.userId,
+      userId,
       collaborationRole: dto.collaborationRole ?? null,
       canEditArc: dto.canEditArc ?? false,
       canManageStories: dto.canManageStories ?? false,
@@ -145,7 +204,7 @@ export class StorytimeArcCollaboratorService {
     await this.notifyInvited(saved, arc.title);
 
     this._logger.log(
-      `Member ${dto.userId} invited to Arc ${arcId} by ${actingUserId}`,
+      `Member ${userId} invited to Arc ${arcId} by ${actingUserId}`,
     );
 
     return saved;
@@ -172,7 +231,7 @@ export class StorytimeArcCollaboratorService {
       ArcCapability.MANAGE_COLLABORATORS,
     );
 
-    const { canPublish, userId, ...capabilities } = dto;
+    const { canPublish, username, ...capabilities } = dto;
 
     Object.assign(collaborator, capabilities);
     // Belt and braces alongside the DTO and the check constraint.

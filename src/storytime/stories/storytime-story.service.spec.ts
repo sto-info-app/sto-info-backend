@@ -45,6 +45,7 @@ interface QueryBuilderStub {
   orderBy: jest.Mock;
   skip: jest.Mock;
   take: jest.Mock;
+  getMany: jest.Mock;
   getManyAndCount: jest.Mock;
 }
 
@@ -143,6 +144,7 @@ describe('StorytimeStoryService', () => {
       orderBy: jest.fn((): QueryBuilderStub => queryBuilder),
       skip: jest.fn((): QueryBuilderStub => queryBuilder),
       take: jest.fn((): QueryBuilderStub => queryBuilder),
+      getMany: jest.fn().mockResolvedValue([]),
       getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
     };
 
@@ -1246,6 +1248,64 @@ describe('StorytimeStoryService', () => {
       await expect(
         service.findPublicByRetiredSlug('old-slug'),
       ).resolves.toBeNull();
+    });
+  });
+
+  // How a curator finds somebody else's Story to invite into an Arc
+  // (sc-1526): by its title, among the Stories a reader could browse to.
+  describe('findPublicByTitle', () => {
+    it('returns the matching Stories', async () => {
+      const story = buildStory();
+      queryBuilder.getMany.mockResolvedValue([story]);
+
+      await expect(service.findPublicByTitle('long way')).resolves.toEqual([
+        story,
+      ]);
+    });
+
+    it('matches part of the title, whatever its case', async () => {
+      await service.findPublicByTitle('long way');
+
+      expect(queryBuilder.andWhere).toHaveBeenCalledWith(
+        'LOWER(story.title) LIKE LOWER(:term)',
+        { term: '%long way%' },
+      );
+    });
+
+    it('finds only published Stories', async () => {
+      await service.findPublicByTitle('long way');
+
+      expect(queryBuilder.where).toHaveBeenCalledWith(
+        'story.status = :status',
+        { status: StoryStatus.PUBLISHED },
+      );
+    });
+
+    // Unlisted Stories are reachable by link only, so a search must not
+    // turn one up.
+    it('finds only public Stories', async () => {
+      await service.findPublicByTitle('long way');
+
+      expect(queryBuilder.andWhere).toHaveBeenCalledWith(
+        'story.visibility = :visibility',
+        { visibility: StorytimeVisibility.PUBLIC },
+      );
+    });
+
+    it('leaves out Stories an administrator removed', async () => {
+      await service.findPublicByTitle('long way');
+
+      expect(queryBuilder.andWhere).toHaveBeenCalledWith(
+        'story.moderationStatus = :moderationStatus',
+        { moderationStatus: StorytimeModerationStatus.ACTIVE },
+      );
+    });
+
+    it('answers with at most twenty, by title', async () => {
+      await service.findPublicByTitle('long way');
+
+      expect(queryBuilder.orderBy).toHaveBeenCalledWith('story.title', 'ASC');
+      expect(queryBuilder.take).toHaveBeenCalledWith(20);
     });
   });
 

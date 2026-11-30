@@ -45,6 +45,9 @@ import { StorytimeStoryEntity } from './entities/storytime-story.entity';
 /** Stories per page when a caller does not ask for a specific size. */
 const DEFAULT_PAGE_SIZE = 12;
 
+/** The most Stories one title search answers with. */
+const TITLE_SEARCH_LIMIT = 20;
+
 /**
  * Statuses a Story can hold and still be reachable by the public.
  */
@@ -589,6 +592,33 @@ export class StorytimeStoryService {
       .getManyAndCount();
 
     return { items, total, page, pageSize };
+  }
+
+  /**
+   * Finds published, public Stories whose title contains some text.
+   *
+   * The same Stories a reader could browse to, and no others. `UNLISTED`
+   * Stories are left out for the reason they are left out of the listing: one
+   * must not be discoverable without its link. Somebody holding the link can
+   * still be found by it, through {@link findPublicBySlug}.
+   *
+   * @param term - Part of a title, matched without regard to case.
+   * @returns Up to twenty matches, by title.
+   */
+  findPublicByTitle(term: string): Promise<StorytimeStoryEntity[]> {
+    return this._storyRepository
+      .createQueryBuilder('story')
+      .where('story.status = :status', { status: StoryStatus.PUBLISHED })
+      .andWhere('story.visibility = :visibility', {
+        visibility: StorytimeVisibility.PUBLIC,
+      })
+      .andWhere('story.moderationStatus = :moderationStatus', {
+        moderationStatus: StorytimeModerationStatus.ACTIVE,
+      })
+      .andWhere('LOWER(story.title) LIKE LOWER(:term)', { term: `%${term}%` })
+      .orderBy('story.title', 'ASC')
+      .take(TITLE_SEARCH_LIMIT)
+      .getMany();
   }
 
   /**
