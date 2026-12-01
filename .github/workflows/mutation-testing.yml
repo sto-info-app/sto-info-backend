@@ -39,8 +39,10 @@ jobs:
     # 16, on 27 November, shards still ran from ~340 to ~880 mutants an hour
     # depending on how slow their covering tests are, so a shard's size does
     # not predict its time; CHUNK_TOTAL lets a slow shard finish over more
-    # than one run.
-    timeout-minutes: 350
+    # than one run. 358 leaves the Stryker step 345 minutes, with ~3 minutes
+    # of setup before it and the save and upload after, under GitHub's fixed
+    # 360.
+    timeout-minutes: 358
     permissions:
       contents: read
     strategy:
@@ -82,8 +84,10 @@ jobs:
       - name: Run Stryker (shard)
         id: stryker
         # Its own budget, under the job's, so the steps below still run and
-        # upload whatever there is when a shard overruns.
-        timeout-minutes: 330
+        # save and upload whatever there is when a shard overruns. Raised
+        # from 330 on 1 December 2026: shard 10's last chunk stopped at 97%,
+        # about 8 minutes short, on 29 November.
+        timeout-minutes: 345
         # The script passes --concurrency 2 (1 TypeScript checker + 1 test
         # runner), so the dry run does not start two instrumented Jest
         # processes on a 16GB runner. Stryker's child processes inherit
