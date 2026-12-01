@@ -41,6 +41,11 @@ import { pathToFileURL } from 'node:url';
  * the chunks it finished, so the next run starts further on instead of from
  * nothing. The chunk count is 1 unless given.
  *
+ * Files listed in the shard config's `ownSpecFiles` export are left out of
+ * the chunks and mutated in a pass of their own, against only the specs
+ * listed for them. They are files most of the suite imports, which would
+ * otherwise make their chunk's dry run the whole suite in one process.
+ *
  * Shards and chunks are numbered from 1. This file is the same in the backend
  * and the frontend; keep the two copies in step.
  */
@@ -70,6 +75,38 @@ export async function loadBaseConfig(cwd = process.cwd()) {
     return (await import(pathToFileURL(path).href)).default;
   }
   throw new Error(`No Stryker config found (${BASE_CONFIGS.join(', ')}).`);
+}
+
+/**
+ * Loads the files to mutate against only their own specs, from the
+ * `ownSpecFiles` export of the shard config, and checks that each is in
+ * the mutate set and each spec exists.
+ *
+ * @param {string[]} files - The expanded mutate set.
+ * @returns {Promise<Record<string, string[]>>} File to its specs; empty
+ *   when the shard config lists none.
+ * @throws {Error} When a listed file is not mutated or a spec is missing.
+ */
+export async function loadOwnSpecFiles(files, cwd = process.cwd()) {
+  const path = join(cwd, SHARD_CONFIG);
+  const ownSpecs = existsSync(path)
+    ? ((await import(pathToFileURL(path).href)).ownSpecFiles ?? {})
+    : {};
+  const mutated = new Set(files);
+  for (const [file, specs] of Object.entries(ownSpecs)) {
+    if (!mutated.has(file)) {
+      throw new Error(`ownSpecFiles lists ${file}, which is not mutated.`);
+    }
+    if (!Array.isArray(specs) || specs.length === 0) {
+      throw new Error(`ownSpecFiles gives ${file} no specs.`);
+    }
+    for (const spec of specs) {
+      if (!existsSync(join(cwd, spec))) {
+        throw new Error(`ownSpecFiles gives ${file} a missing spec, ${spec}.`);
+      }
+    }
+  }
+  return ownSpecs;
 }
 
 /**
@@ -161,17 +198,83 @@ export function incrementalFileName(shard, total, chunk, chunks) {
 }
 
 /**
- * Every chunk that has files, so has a report to wait for.
+ * Names the directory a shard's own-specs pass keeps its report in.
+ *
+ * @returns {string} For example `shard-3-own-specs`.
+ */
+export function ownSpecsReportName(shard) {
+  return `shard-${shard}-own-specs`;
+}
+
+/**
+ * Names a shard's own-specs pass's incremental results file.
+ *
+ * @returns {string} The file name, without a directory.
+ */
+export function ownSpecsIncrementalFileName(shard, total) {
+  return `shard-${shard}-of-${total}-own-specs.json`;
+}
+
+/**
+ * Every chunk and own-specs pass that has files, so has a report to wait
+ * for.
  *
  * @param {string[]} files - The expanded mutate set.
- * @returns {string[]} Their report names, as chunkReportName gives them.
+ * @param {Record<string, string[]>} [ownSpecs] - The shard config's
+ *   `ownSpecFiles`: files mutated against only their own specs.
+ * @returns {string[]} Their report names.
  */
-export function expectedChunkReports(files, total, chunks) {
+export function expectedChunkReports(files, total, chunks, ownSpecs = {}) {
   const names = new Set();
   for (const file of files) {
-    names.add(chunkReportName(shardOf(file, total), chunkOf(file, chunks)));
+    const shard = shardOf(file, total);
+    names.add(
+      Object.hasOwn(ownSpecs, file)
+        ? ownSpecsReportName(shard)
+        : chunkReportName(shard, chunkOf(file, chunks)),
+    );
   }
   return [...names].sort((a, b) => a.localeCompare(b));
+}
+
+/**
+ * Splits files into those mutated in chunks and those mutated against only
+ * their own specs.
+ *
+ * @param {string[]} files - Some of the mutate set.
+ * @param {Record<string, string[]>} ownSpecs - The shard config's
+ *   `ownSpecFiles`.
+ * @returns {{ chunked: string[], own: string[], specs: string[] }} The two
+ *   lists, and the specs the own files are tested with, without repeats.
+ */
+export function splitOwnSpecFiles(files, ownSpecs) {
+  const own = files.filter(file => Object.hasOwn(ownSpecs, file));
+  const specs = [...new Set(own.flatMap(file => ownSpecs[file]))].sort((a, b) =>
+    a.localeCompare(b),
+  );
+  return {
+    chunked: files.filter(file => !Object.hasOwn(ownSpecs, file)),
+    own,
+    specs,
+  };
+}
+
+/**
+ * A Jest `testRegex` matching exactly the given spec files, on either path
+ * separator, for the own-specs pass.
+ *
+ * @param {string[]} specs - Forward-slashed spec paths relative to the root.
+ * @returns {string} The regular expression's source.
+ */
+export function specsTestRegex(specs) {
+  const separator = '[/\\\\]';
+  const alternatives = specs.map(spec =>
+    spec
+      .split('/')
+      .map(part => part.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      .join(separator),
+  );
+  return `(?:^|${separator})(?:${alternatives.join('|')})$`;
 }
 
 /**
@@ -323,13 +426,20 @@ async function list(shardArg, totalArg, flags) {
   const { shard, total } = parseShard(shardArg, totalArg);
   const chunks = parseChunks(flags);
   const config = await loadBaseConfig();
-  const files = filesForShard(expandMutate(config.mutate), shard, total);
+  const all = expandMutate(config.mutate);
+  const { chunked, own } = splitOwnSpecFiles(
+    filesForShard(all, shard, total),
+    await loadOwnSpecFiles(all),
+  );
   for (let chunk = 1; chunk <= chunks; chunk += 1) {
-    const chunkFiles = filesForChunk(files, chunk, chunks);
+    const chunkFiles = filesForChunk(chunked, chunk, chunks);
     if (chunks > 1) process.stdout.write(`# chunk ${chunk} of ${chunks}\n`);
     if (chunkFiles.length > 0) {
       process.stdout.write(`${chunkFiles.join('\n')}\n`);
     }
+  }
+  if (own.length > 0) {
+    process.stdout.write(`# own specs\n${own.join('\n')}\n`);
   }
 }
 
@@ -437,16 +547,67 @@ export function keepChunkReports(
   chunkFiles,
   reportDir = REPORT_DIR,
 ) {
+  return keepReports(chunkReportName(shard, chunk), chunkFiles, reportDir);
+}
+
+/**
+ * Moves Stryker's reports into the named directory, keeping only the given
+ * files, as keepChunkReports does for a chunk.
+ *
+ * @param {string} name - The directory's name, such as `shard-3-own-specs`.
+ * @param {string[]} files - The files the run mutated.
+ * @param {string} [reportDir] - Where Stryker writes its reports.
+ * @returns {boolean} Whether the run left a JSON report.
+ */
+export function keepReports(name, files, reportDir = REPORT_DIR) {
   const json = join(reportDir, 'mutation.json');
   const full = readJsonIfPresent(json);
   if (full === undefined) return false;
-  const dir = join(reportDir, chunkReportName(shard, chunk));
+  const dir = join(reportDir, name);
   mkdirSync(dir, { recursive: true });
-  const report = keepFiles(full, chunkFiles);
+  const report = keepFiles(full, files);
   writeFileSync(join(dir, 'mutation.json'), JSON.stringify(report));
   rmSync(json, { force: true });
   moveIfPresent(join(reportDir, 'mutation.html'), join(dir, 'mutation.html'));
   return true;
+}
+
+/**
+ * Runs Stryker on some files with the shard config and its own incremental
+ * results file, after clearing any report an earlier run left behind.
+ *
+ * @param {string[]} files - The files to mutate.
+ * @param {string} incrementalFile - Their incremental results file.
+ * @param {boolean} force - Whether to ignore saved results.
+ * @param {Record<string, string>} [env] - Extra environment variables.
+ * @returns {number} Stryker's exit status.
+ */
+function runStryker(files, incrementalFile, force, env = {}) {
+  // A report left by an earlier run that stopped part way would otherwise
+  // be taken for this one's.
+  rmSync(join(REPORT_DIR, 'mutation.json'), { force: true });
+  rmSync(join(REPORT_DIR, 'mutation.html'), { force: true });
+  const args = [
+    join('node_modules', '@stryker-mutator', 'core', 'bin', 'stryker'),
+    'run',
+    SHARD_CONFIG,
+    '--mutate',
+    files.join(','),
+    '--incremental',
+    '--incrementalFile',
+    incrementalFile,
+    '--reporters',
+    'json,html,clear-text,progress',
+    // One checker and one test runner: see the full workflow for why.
+    '--concurrency',
+    '2',
+  ];
+  if (force) args.push('--force');
+  const result = spawnSync(process.execPath, args, {
+    stdio: 'inherit',
+    env: { ...process.env, ...env },
+  });
+  return result.status ?? 1;
 }
 
 async function run(shardArg, totalArg, flags) {
@@ -455,9 +616,12 @@ async function run(shardArg, totalArg, flags) {
   const force = flags.includes('--force');
   const config = await loadBaseConfig();
   const all = expandMutate(config.mutate);
+  const ownSpecs = await loadOwnSpecFiles(all);
   const files = filesForShard(all, shard, total);
+  const { chunked, own, specs } = splitOwnSpecFiles(files, ownSpecs);
   process.stdout.write(
-    `Shard ${shard} of ${total}: ${files.length} of ${all.length} file(s), in ${chunks} chunk(s).\n`,
+    `Shard ${shard} of ${total}: ${files.length} of ${all.length} file(s), in ${chunks} chunk(s)` +
+      `${own.length > 0 ? ` and ${own.length} against their own specs` : ''}.\n`,
   );
   if (files.length === 0) {
     process.stdout.write('Nothing in this shard. Skipping.\n');
@@ -467,7 +631,7 @@ async function run(shardArg, totalArg, flags) {
   mkdirSync(INCREMENTAL_DIR, { recursive: true });
   let failed = 0;
   for (let chunk = 1; chunk <= chunks; chunk += 1) {
-    const chunkFiles = filesForChunk(files, chunk, chunks);
+    const chunkFiles = filesForChunk(chunked, chunk, chunks);
     process.stdout.write(
       `\nChunk ${chunk} of ${chunks}: ${chunkFiles.length} file(s).\n`,
     );
@@ -480,34 +644,31 @@ async function run(shardArg, totalArg, flags) {
     if (chunks > 1 && !force) {
       seedFromShard(shard, total, chunkFiles, incrementalFile);
     }
-    // A report left by an earlier chunk that stopped part way would
-    // otherwise be taken for this one's.
-    rmSync(join(REPORT_DIR, 'mutation.json'), { force: true });
-    rmSync(join(REPORT_DIR, 'mutation.html'), { force: true });
-
-    const args = [
-      join('node_modules', '@stryker-mutator', 'core', 'bin', 'stryker'),
-      'run',
-      SHARD_CONFIG,
-      '--mutate',
-      chunkFiles.join(','),
-      '--incremental',
-      '--incrementalFile',
-      incrementalFile,
-      '--reporters',
-      'json,html,clear-text,progress',
-      // One checker and one test runner: see the full workflow for why.
-      '--concurrency',
-      '2',
-    ];
-    if (force) args.push('--force');
-    const result = spawnSync(process.execPath, args, { stdio: 'inherit' });
+    const status = runStryker(chunkFiles, incrementalFile, force);
     const reported = keepChunkReports(shard, chunk, chunkFiles);
     // Carry on with the other chunks: their results are worth keeping even
     // when this one fails.
-    if ((result.status ?? 1) !== 0 || !reported) {
+    if (status !== 0 || !reported) {
       failed += 1;
       process.stderr.write(`Chunk ${chunk} of ${chunks} did not finish.\n`);
+    }
+  }
+
+  if (own.length > 0) {
+    process.stdout.write(
+      `\nOwn specs: ${own.join(', ')} against ${specs.join(', ')}.\n`,
+    );
+    const status = runStryker(
+      own,
+      join(INCREMENTAL_DIR, ownSpecsIncrementalFileName(shard, total)),
+      force,
+      // The shard config turns this into a Jest testRegex.
+      { STRYKER_TEST_REGEX: specsTestRegex(specs) },
+    );
+    const reported = keepReports(ownSpecsReportName(shard), own);
+    if (status !== 0 || !reported) {
+      failed += 1;
+      process.stderr.write('The own-specs pass did not finish.\n');
     }
   }
   return failed === 0 ? 0 : 1;
@@ -518,10 +679,12 @@ async function merge(shardsDir, outDir, totalArg, chunksArg) {
   const chunks =
     chunksArg === undefined ? 1 : parseCount(chunksArg, 'Chunk count');
   const config = await loadBaseConfig();
+  const all = expandMutate(config.mutate);
   const expected = expectedChunkReports(
-    expandMutate(config.mutate),
+    all,
     total,
     chunks,
+    await loadOwnSpecFiles(all),
   );
   const paths = existsSync(shardsDir) ? findReports(shardsDir) : [];
   const found = new Set(paths.map(path => basename(dirname(path))));
