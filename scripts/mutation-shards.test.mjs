@@ -20,8 +20,12 @@ import {
   incrementalFileName,
   keepChunkReports,
   keepFiles,
+  keepReports,
+  loadOwnSpecFiles,
   mergeReports,
   moveIfPresent,
+  ownSpecsIncrementalFileName,
+  ownSpecsReportName,
   parseChunks,
   parseShard,
   readJsonIfPresent,
@@ -29,6 +33,8 @@ import {
   scoreReport,
   seedFromShard,
   shardOf,
+  specsTestRegex,
+  splitOwnSpecFiles,
   writeIfAbsent,
 } from './mutation-shards.mjs';
 
@@ -159,6 +165,112 @@ describe('expectedChunkReports', () => {
     assert.deepEqual(expectedChunkReports(['src/a.ts'], 4, 3), [
       chunkReportName(shardOf('src/a.ts', 4), chunkOf('src/a.ts', 3)),
     ]);
+  });
+});
+
+describe('own-spec files', () => {
+  const ownSpecs = {
+    'src/shared/hub.ts': ['src/shared/hub.spec.ts'],
+    'src/shared/other-hub.ts': [
+      'src/shared/hub.spec.ts',
+      'src/shared/other-hub.spec.ts',
+    ],
+  };
+
+  it('takes own-spec files out of the chunks, with their specs once each', () => {
+    const { chunked, own, specs } = splitOwnSpecFiles(
+      ['src/a.ts', 'src/shared/hub.ts', 'src/shared/other-hub.ts'],
+      ownSpecs,
+    );
+
+    assert.deepEqual(chunked, ['src/a.ts']);
+    assert.deepEqual(own, ['src/shared/hub.ts', 'src/shared/other-hub.ts']);
+    assert.deepEqual(specs, [
+      'src/shared/hub.spec.ts',
+      'src/shared/other-hub.spec.ts',
+    ]);
+  });
+
+  it('expects an own-specs report in place of the chunk an own-spec file would be in', () => {
+    const file = 'src/shared/hub.ts';
+    const expected = expectedChunkReports([file], 4, 3, ownSpecs);
+
+    assert.deepEqual(expected, [ownSpecsReportName(shardOf(file, 4))]);
+  });
+
+  it('names the own-specs results file and report', () => {
+    assert.equal(
+      ownSpecsIncrementalFileName(3, 16),
+      'shard-3-of-16-own-specs.json',
+    );
+    assert.equal(ownSpecsReportName(3), 'shard-3-own-specs');
+  });
+});
+
+describe('specsTestRegex', () => {
+  const regex = new RegExp(
+    specsTestRegex(['src/a.spec.ts', 'src/deep/b+c.spec.ts']),
+  );
+
+  it('matches exactly the listed specs, on either path separator', () => {
+    assert.ok(regex.test('/repo/src/a.spec.ts'));
+    assert.ok(
+      regex.test(
+        ['C:', 'repo', 'src', 'deep', 'b+c.spec.ts'].join(
+          String.fromCodePoint(92),
+        ),
+      ),
+    );
+  });
+
+  it('matches no other spec, however close', () => {
+    assert.equal(regex.test('/repo/src/xa.spec.ts'), false);
+    assert.equal(regex.test('/repo/src/a.spec.tsx'), false);
+    assert.equal(regex.test('/repo/src/aXspec.ts'), false);
+    assert.equal(regex.test('/repo/other/src/deep/bbc.spec.ts'), false);
+  });
+});
+
+describe('loadOwnSpecFiles', () => {
+  const config = list =>
+    `export const ownSpecFiles = ${JSON.stringify(list)};\nexport default {};\n`;
+
+  it('is empty when the shard config lists none', async () => {
+    const root = tree([]);
+    writeFileSync(
+      join(root, 'stryker.shard.config.mjs'),
+      'export default {};\n',
+    );
+
+    assert.deepEqual(await loadOwnSpecFiles(['src/a.ts'], root), {});
+  });
+
+  it('returns the listed files and specs', async () => {
+    const root = tree(['src/a.spec.ts']);
+    const list = { 'src/a.ts': ['src/a.spec.ts'] };
+    writeFileSync(join(root, 'stryker.shard.config.mjs'), config(list));
+
+    assert.deepEqual(await loadOwnSpecFiles(['src/a.ts'], root), list);
+  });
+
+  it('refuses a file that is not mutated', async () => {
+    const root = tree(['src/a.spec.ts']);
+    writeFileSync(
+      join(root, 'stryker.shard.config.mjs'),
+      config({ 'src/gone.ts': ['src/a.spec.ts'] }),
+    );
+
+    await assert.rejects(loadOwnSpecFiles(['src/a.ts'], root), /not mutated/);
+  });
+
+  it('refuses a missing spec', async () => {
+    const root = tree([]);
+    writeFileSync(
+      join(root, 'stryker.shard.config.mjs'),
+      config({ 'src/a.ts': ['src/a.spec.ts'] }),
+    );
+
+    await assert.rejects(loadOwnSpecFiles(['src/a.ts'], root), /missing spec/);
   });
 });
 
@@ -457,5 +569,31 @@ describe('keepChunkReports', () => {
 
     assert.equal(keepChunkReports(1, 1, ['src/a.ts'], root), false);
     assert.equal(existsSync(join(root, chunkReportName(1, 1))), false);
+  });
+});
+
+describe('keepReports', () => {
+  it("moves an own-specs pass's report under its own name", () => {
+    const root = tree([]);
+    writeFileSync(
+      join(root, 'mutation.json'),
+      JSON.stringify({ files: { 'src/a.ts': {}, 'src/hub.ts': {} } }),
+    );
+
+    assert.equal(
+      keepReports(ownSpecsReportName(4), ['src/hub.ts'], root),
+      true,
+    );
+    assert.deepEqual(
+      Object.keys(
+        JSON.parse(
+          readFileSync(
+            join(root, ownSpecsReportName(4), 'mutation.json'),
+            'utf8',
+          ),
+        ).files,
+      ),
+      ['src/hub.ts'],
+    );
   });
 });
