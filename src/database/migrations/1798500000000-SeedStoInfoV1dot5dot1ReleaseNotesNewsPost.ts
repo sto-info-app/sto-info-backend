@@ -59,7 +59,7 @@ Fleet Communities records the groups you play with. You can now:
 - Settings now has Account, Chat, Fleet, Notifications and Custom Tracking tabs, and each setting is saved the moment it changes.
 - A cog beside Chat, Notifications, every Fleet page, an event's reminders, a roster import, a Character's roster proposals and the Galactic Personnel Registry goes straight to the setting that governs it.
 - Every date and time is shown in the zone you choose under Dates and times, or your device's.
-- Notifications has a Dashboard tile and side link with its unread count, shows five at a time, and lets you delete a notice, or every read one at once.
+- Notifications has a Dashboard tile with its unread count, shows five at a time, and lets you delete a notice, or every read one at once.
 - Every page now wears the full LCARS look: rotating colour, pill buttons, panel cards, folding sections remembered per page, LCARS form controls, and layouts that fit a phone and honour reduced motion.
 - The Help home is a grid of section tiles, with new Fleets, STO Info settings and Running the site sections, and a guide's video shown under its summary.
 

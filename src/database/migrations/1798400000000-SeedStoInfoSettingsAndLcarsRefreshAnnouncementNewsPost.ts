@@ -58,7 +58,7 @@ Every date and time on STO Info is now shown in one zone, chosen under Dates and
 
 ### Notifications and Chat, on your Dashboard
 
-Notifications has a tile and a side link of its own on your Dashboard, showing how many are unread. It shows five at a time, each can be marked read or unread or deleted, and Delete all read clears every one you have read. Chat has a tile and a side link too.
+Notifications has a tile of its own on your Dashboard, showing how many are unread. It shows five at a time, each can be marked read or unread or deleted, and Delete all read clears every one you have read. Chat has a tile too.
 
 ### A fresh LCARS look, everywhere
 
