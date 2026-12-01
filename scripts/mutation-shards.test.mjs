@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -12,13 +18,18 @@ import {
   filesForChunk,
   filesForShard,
   incrementalFileName,
+  keepChunkReports,
   keepFiles,
   mergeReports,
+  moveIfPresent,
   parseChunks,
   parseShard,
+  readJsonIfPresent,
   renderHtml,
   scoreReport,
+  seedFromShard,
   shardOf,
+  writeIfAbsent,
 } from './mutation-shards.mjs';
 
 /** Run with: npm run test:scripts */
@@ -294,5 +305,157 @@ describe('renderHtml', () => {
 
     assert.equal(html.match(/<\/script>/g).length, 2);
     assert.match(html, /mutation-test-report-app/);
+  });
+});
+
+describe('readJsonIfPresent', () => {
+  it('parses the file when it is there', () => {
+    const root = tree([]);
+    writeFileSync(join(root, 'a.json'), '{"a":1}');
+
+    assert.deepEqual(readJsonIfPresent(join(root, 'a.json')), { a: 1 });
+  });
+
+  it('is undefined when there is no file', () => {
+    assert.equal(readJsonIfPresent(join(tree([]), 'missing.json')), undefined);
+  });
+
+  it('still fails on bad JSON', () => {
+    const root = tree([]);
+    writeFileSync(join(root, 'bad.json'), '{');
+
+    assert.throws(() => readJsonIfPresent(join(root, 'bad.json')), SyntaxError);
+  });
+});
+
+describe('writeIfAbsent', () => {
+  it('creates a file that is not there', () => {
+    const file = join(tree([]), 'new.json');
+
+    assert.equal(writeIfAbsent(file, 'new'), true);
+    assert.equal(readFileSync(file, 'utf8'), 'new');
+  });
+
+  it('leaves an existing file alone', () => {
+    const root = tree([]);
+    const file = join(root, 'old.json');
+    writeFileSync(file, 'old');
+
+    assert.equal(writeIfAbsent(file, 'new'), false);
+    assert.equal(readFileSync(file, 'utf8'), 'old');
+  });
+
+  it('still fails for other errors', () => {
+    const file = join(tree([]), 'no-such-dir', 'new.json');
+
+    assert.throws(() => writeIfAbsent(file, 'new'), { code: 'ENOENT' });
+  });
+});
+
+describe('moveIfPresent', () => {
+  it('moves a file that is there', () => {
+    const root = tree(['from.html']);
+
+    assert.equal(
+      moveIfPresent(join(root, 'from.html'), join(root, 'to.html')),
+      true,
+    );
+    assert.equal(existsSync(join(root, 'from.html')), false);
+    assert.equal(existsSync(join(root, 'to.html')), true);
+  });
+
+  it('is false when there is nothing to move', () => {
+    const root = tree([]);
+
+    assert.equal(
+      moveIfPresent(join(root, 'from.html'), join(root, 'to.html')),
+      false,
+    );
+  });
+});
+
+describe('seedFromShard', () => {
+  const shardResults = {
+    schemaVersion: '2',
+    files: { 'src/a.ts': { mutants: [] }, 'src/b.ts': { mutants: [] } },
+  };
+
+  function shardDir() {
+    const root = tree([]);
+    writeFileSync(
+      join(root, incrementalFileName(1, 4, 1, 1)),
+      JSON.stringify(shardResults),
+    );
+    return root;
+  }
+
+  it("seeds a chunk's missing results with only its files", () => {
+    const root = shardDir();
+    const file = join(root, incrementalFileName(1, 4, 1, 2));
+
+    assert.equal(seedFromShard(1, 4, ['src/a.ts'], file, root), true);
+    assert.deepEqual(
+      Object.keys(JSON.parse(readFileSync(file, 'utf8')).files),
+      ['src/a.ts'],
+    );
+  });
+
+  it("never overwrites a chunk's own results", () => {
+    const root = shardDir();
+    const file = join(root, incrementalFileName(1, 4, 1, 2));
+    writeFileSync(file, 'own');
+
+    assert.equal(seedFromShard(1, 4, ['src/a.ts'], file, root), false);
+    assert.equal(readFileSync(file, 'utf8'), 'own');
+  });
+
+  it('does nothing when the shard has no results', () => {
+    const root = tree([]);
+    const file = join(root, incrementalFileName(1, 4, 1, 2));
+
+    assert.equal(seedFromShard(1, 4, ['src/a.ts'], file, root), false);
+    assert.equal(existsSync(file), false);
+  });
+});
+
+describe('keepChunkReports', () => {
+  const report = {
+    schemaVersion: '2',
+    files: { 'src/a.ts': { mutants: [] }, 'src/b.ts': { mutants: [] } },
+  };
+
+  it("moves the chunk's reports, keeping only its files", () => {
+    const root = tree(['mutation.html']);
+    writeFileSync(join(root, 'mutation.json'), JSON.stringify(report));
+    const dir = join(root, chunkReportName(2, 3));
+
+    assert.equal(keepChunkReports(2, 3, ['src/b.ts'], root), true);
+    assert.deepEqual(
+      Object.keys(
+        JSON.parse(readFileSync(join(dir, 'mutation.json'), 'utf8')).files,
+      ),
+      ['src/b.ts'],
+    );
+    assert.equal(existsSync(join(dir, 'mutation.html')), true);
+    assert.equal(existsSync(join(root, 'mutation.json')), false);
+    assert.equal(existsSync(join(root, 'mutation.html')), false);
+  });
+
+  it('keeps the JSON report when there is no HTML one', () => {
+    const root = tree([]);
+    writeFileSync(join(root, 'mutation.json'), JSON.stringify(report));
+
+    assert.equal(keepChunkReports(1, 1, ['src/a.ts'], root), true);
+    assert.equal(
+      existsSync(join(root, chunkReportName(1, 1), 'mutation.html')),
+      false,
+    );
+  });
+
+  it('is false when the chunk left no report', () => {
+    const root = tree([]);
+
+    assert.equal(keepChunkReports(1, 1, ['src/a.ts'], root), false);
+    assert.equal(existsSync(join(root, chunkReportName(1, 1))), false);
   });
 });
