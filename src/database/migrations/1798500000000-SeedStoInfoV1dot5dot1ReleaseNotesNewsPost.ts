@@ -29,12 +29,12 @@ export class SeedStoInfoV151ReleaseNotesNewsPost1798500000000 implements Migrati
       slug: 'sto-info-version-1-5-1-release',
       title: 'Update: Fleet Communities (v1.5.1)',
       summary:
-        'STO Info 1.5.1 introduces Fleet Communities, with rosters, recruitment, events, news and chat; puts Settings into tabs with cogs that lead to them; gives every page the full LCARS look; and checks every picture before it is shown.',
+        "STO Info 1.5.1 introduces Fleet Communities, with rosters, recruitment, events, news and chat; puts Settings into tabs with cogs that lead to them; gives every page the full LCARS look; adds the Captain's Log; and checks every picture before it is shown.",
       category: 'RELEASE_NOTES',
       publishedHoursAgo: 0,
       body: `### What's new
 
-STO Info 1.5.1 is the largest update the site has had. It introduces Fleet Communities, puts Settings into tabs with cogs around the site that lead to them, gives every page the full LCARS look, and changes how every picture you upload is checked and shown. It also brings a new service, the file scan worker, into production for the first time.
+STO Info 1.5.1 is the largest update the site has had. It introduces Fleet Communities, puts Settings into tabs with cogs around the site that lead to them, gives every page the full LCARS look, adds the Captain's Log, and changes how every picture you upload is checked and shown. It also brings a new service, the file scan worker, into production for the first time.
 
 ### Fleet Communities
 
@@ -64,6 +64,17 @@ Fleet Communities records the groups you play with. You can now:
 - The Help home is a grid of section tiles, with new Fleets, STO Info settings and Running the site sections, and a guide's video shown under its summary.
 
 [Settings in tabs, cogs where you need them, and a fresh LCARS look](/news/sto-info-settings-tabs-and-the-lcars-refresh) has the details.
+
+### The Captain's Log
+
+The Captain's Log, a new tile on your Dashboard, is a journal of your own, newest first.
+
+- Write a Captain's Log entry to share on your public profile, or a Personal Log entry that only you will ever see, and turn one into the other later.
+- An entry takes up to 10,000 characters of Markdown, with a preview, an optional headline and a 16:9 picture once it is saved. Left without a headline, it is headed by the stardate it was written on.
+- Your Captain's entries appear in a Captain's Log section on your record in the Galactic Personnel Registry, 20 to a page, and signed-in members can report one there.
+- With Privacy Mode on, the Log asks before it opens, as your entries are not hidden by it.
+
+The new Captain's Log guide in Help covers it, with a walk-through video.
 
 ### Pictures are checked before they are shown
 
