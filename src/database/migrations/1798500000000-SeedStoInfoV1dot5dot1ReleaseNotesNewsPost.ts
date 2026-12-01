@@ -36,6 +36,9 @@ export class SeedStoInfoV151ReleaseNotesNewsPost1798500000000 implements Migrati
 
 STO Info 1.5.1 is the largest update the site has had. It introduces Fleet Communities, puts Settings into tabs with cogs around the site that lead to them, gives every page the full LCARS look, adds the Captain's Log, and changes how every picture you upload is checked and shown. It also brings a new service, the file scan worker, into production for the first time.
 
+See what's new in this video:
+https://youtu.be/yR2GIhqSbK8
+
 ### Fleet Communities
 
 Fleet Communities records the groups you play with. You can now:

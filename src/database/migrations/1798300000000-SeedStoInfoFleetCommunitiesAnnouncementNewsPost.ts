@@ -36,6 +36,9 @@ export class SeedStoInfoFleetCommunitiesAnnouncementNewsPost1798300000000 implem
 
 With **Fleet Communities**, STO Info now records the groups you play with: your Community, the Fleets in it and the Armadas they ally in, with their rosters, their recruitment, their events, their news and their chat, all in one place.
 
+See it in this video:
+https://youtu.be/rz_SsiFgCto
+
 ### Three kinds of record
 
 Fleet Communities uses three words, and they mean the same thing on every page:

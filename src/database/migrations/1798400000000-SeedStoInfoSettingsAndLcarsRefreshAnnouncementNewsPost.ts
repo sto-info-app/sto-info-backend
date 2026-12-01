@@ -36,6 +36,9 @@ export class SeedStoInfoSettingsAndLcarsRefreshAnnouncementNewsPost1798400000000
       publishedHoursAgo: 1,
       body: `Alongside Fleet Communities, this update changes how STO Info itself looks and behaves for you: where your settings live, how you reach them, and how every page is drawn.
 
+See it in this video:
+https://youtu.be/tYI96cIcfO0
+
 ### Settings, in tabs
 
 Settings, on your Dashboard, now has a tab for each part of the site: **Account**, **Chat**, **Fleet**, **Notifications** and **Custom Tracking**. The arrow keys move between them, each section has a help link under its heading, and the page's address names the tab, so a link can open the right one.
