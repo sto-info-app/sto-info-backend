@@ -36,6 +36,9 @@ export class SeedStoInfoSettingsAndLcarsRefreshAnnouncementNewsPost1798400000000
       publishedHoursAgo: 1,
       body: `Alongside Fleet Communities, this update changes how STO Info itself looks and behaves for you: where your settings live, how you reach them, and how every page is drawn.
 
+See it in this video:
+https://youtu.be/tYI96cIcfO0
+
 ### Settings, in tabs
 
 Settings, on your Dashboard, now has a tab for each part of the site: **Account**, **Chat**, **Fleet**, **Notifications** and **Custom Tracking**. The arrow keys move between them, each section has a help link under its heading, and the page's address names the tab, so a link can open the right one.
@@ -58,7 +61,7 @@ Every date and time on STO Info is now shown in one zone, chosen under Dates and
 
 ### Notifications and Chat, on your Dashboard
 
-Notifications has a tile and a side link of its own on your Dashboard, showing how many are unread. It shows five at a time, each can be marked read or unread or deleted, and Delete all read clears every one you have read. Chat has a tile and a side link too.
+Notifications has a tile of its own on your Dashboard, showing how many are unread. It shows five at a time, each can be marked read or unread or deleted, and Delete all read clears every one you have read. Chat has a tile too.
 
 ### A fresh LCARS look, everywhere
 
