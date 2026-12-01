@@ -65,7 +65,10 @@ jobs:
           expected_version=$(node -p "require('./package.json').version")
           echo "Expected repo version: ${expected_version}"
 
-          max_attempts=10
+          # sto-info-backend-dev is on Render's free plan with no build cache,
+          # so a deploy takes 12 to 13 minutes from the push (1 December
+          # 2026). Ten tries gave up after about 9, before it went live.
+          max_attempts=25
           delay=60
 
           for attempt in $(seq 1 $max_attempts); do
@@ -98,7 +101,7 @@ jobs:
             fi
           done
 
-          echo "Error: Timed out waiting for version ${expected_version} to be deployed after 10 minutes."
+          echo "Error: Timed out waiting for version ${expected_version} to be deployed after ${max_attempts} attempts."
           exit 1
 
       - name: Run ZAP baseline scan
