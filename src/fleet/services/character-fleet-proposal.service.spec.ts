@@ -75,6 +75,14 @@ describe('CharacterFleetProposalService', () => {
       ...overrides,
     });
 
+  /**
+   * A proposal still open at the real current time, for the tests that let
+   * the service take its own instant. The fixed expiry above is only safe
+   * against the fixed `now`.
+   */
+  const openUntilTomorrow = (): CharacterFleetProposalEntity =>
+    proposal({ expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000) });
+
   beforeEach(async () => {
     stored = proposal();
     account = { id: 'account-1', userId: ownerId };
@@ -769,6 +777,8 @@ describe('CharacterFleetProposalService', () => {
     });
 
     it('takes its own instant when none is given', async () => {
+      stored = openUntilTomorrow();
+
       await service.accept(characterId, 'proposal-1', ownerId);
 
       expect(membershipService.openWithin).toHaveBeenCalled();
@@ -811,6 +821,8 @@ describe('CharacterFleetProposalService', () => {
     });
 
     it('takes its own instant when none is given', async () => {
+      stored = openUntilTomorrow();
+
       const declined = await service.decline(
         characterId,
         'proposal-1',
