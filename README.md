@@ -298,7 +298,7 @@ Dynamic Application Security Testing (DAST) is performed using OWASP ZAP to iden
 
 **CI behaviour (dev API, `security-zap-dev.yml`):**
 
-- **Development version bumps**: Runs a ZAP baseline scan against the dev API `/health/live` endpoint (using a smart polling loop for up to 10 minutes to wait for deployment)
+- **Development version bumps**: Runs a ZAP baseline scan against the dev API `/health/live` endpoint (after waiting up to 25 minutes for the new version to be deployed, as a free-plan deploy takes 12 to 13)
 - **Weekly schedule**: Runs a ZAP full scan against the dev API base URL every Monday at 03:00 UTC
 - **Manual trigger**: Can run baseline or full scan via workflow_dispatch
 
