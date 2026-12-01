@@ -334,41 +334,118 @@ async function list(shardArg, totalArg, flags) {
 }
 
 /**
+ * Reads a JSON file, treating a missing file as no data. Reading straight
+ * away, rather than checking first, leaves no gap in which the file can
+ * vanish between the check and the read.
+ *
+ * @param {string} path - The file to read.
+ * @returns {unknown} The parsed JSON, or undefined when there is no file.
+ * @throws {Error} For anything but a missing file, such as bad JSON.
+ */
+export function readJsonIfPresent(path) {
+  let text;
+  try {
+    text = readFileSync(path, 'utf8');
+  } catch (error) {
+    if (error?.code === 'ENOENT') return undefined;
+    throw error;
+  }
+  return JSON.parse(text);
+}
+
+/**
+ * Creates a file only when nothing is there yet, in one step, so a file
+ * that appears in the meantime is never overwritten.
+ *
+ * @param {string} path - The file to create.
+ * @param {string} data - Its contents.
+ * @returns {boolean} Whether the file was written.
+ * @throws {Error} For anything but an existing file.
+ */
+export function writeIfAbsent(path, data) {
+  try {
+    writeFileSync(path, data, { flag: 'wx' });
+    return true;
+  } catch (error) {
+    if (error?.code === 'EEXIST') return false;
+    throw error;
+  }
+}
+
+/**
+ * Moves a file, treating a missing source as nothing to move.
+ *
+ * @param {string} from - The file to move.
+ * @param {string} to - Where it goes.
+ * @returns {boolean} Whether a file was moved.
+ * @throws {Error} For anything but a missing source.
+ */
+export function moveIfPresent(from, to) {
+  try {
+    renameSync(from, to);
+    return true;
+  } catch (error) {
+    if (error?.code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
+/**
  * Gives a chunk with no results file of its own the results its whole shard
  * had before chunks existed, cut down to the chunk's files, so turning chunks
  * on does not throw away a shard's saved work.
+ *
+ * @param {number} shard - The shard, from 1.
+ * @param {number} total - The shard count.
+ * @param {string[]} chunkFiles - The chunk's files.
+ * @param {string} incrementalFile - The chunk's own results file.
+ * @param {string} [dir] - Where the shard's results file lives.
+ * @returns {boolean} Whether the chunk's results file was seeded.
  */
-function seedFromShard(shard, total, chunkFiles, incrementalFile) {
-  const shardFile = join(
-    INCREMENTAL_DIR,
-    incrementalFileName(shard, total, 1, 1),
-  );
-  if (existsSync(incrementalFile) || !existsSync(shardFile)) return;
-  const seed = keepFiles(
-    JSON.parse(readFileSync(shardFile, 'utf8')),
-    chunkFiles,
-  );
-  writeFileSync(incrementalFile, JSON.stringify(seed));
+export function seedFromShard(
+  shard,
+  total,
+  chunkFiles,
+  incrementalFile,
+  dir = INCREMENTAL_DIR,
+) {
+  const shardFile = join(dir, incrementalFileName(shard, total, 1, 1));
+  const shardResults = readJsonIfPresent(shardFile);
+  if (shardResults === undefined) return false;
+  const seed = keepFiles(shardResults, chunkFiles);
+  if (!writeIfAbsent(incrementalFile, JSON.stringify(seed))) return false;
   process.stdout.write(
     `Seeded ${basename(incrementalFile)} from ${basename(shardFile)}.\n`,
   );
+  return true;
 }
 
 /**
  * Moves a chunk's reports into a directory of their own, keeping only its
  * files, so the next chunk's reports do not overwrite them and the merge
  * can tell which chunks finished.
+ *
+ * @param {number} shard - The shard, from 1.
+ * @param {number} chunk - The chunk, from 1.
+ * @param {string[]} chunkFiles - The chunk's files.
+ * @param {string} [reportDir] - Where Stryker writes its reports.
+ * @returns {boolean} Whether the chunk left a JSON report.
  */
-function keepChunkReports(shard, chunk, chunkFiles) {
-  const json = join(REPORT_DIR, 'mutation.json');
-  if (!existsSync(json)) return false;
-  const dir = join(REPORT_DIR, chunkReportName(shard, chunk));
+export function keepChunkReports(
+  shard,
+  chunk,
+  chunkFiles,
+  reportDir = REPORT_DIR,
+) {
+  const json = join(reportDir, 'mutation.json');
+  const full = readJsonIfPresent(json);
+  if (full === undefined) return false;
+  const dir = join(reportDir, chunkReportName(shard, chunk));
   mkdirSync(dir, { recursive: true });
-  const report = keepFiles(JSON.parse(readFileSync(json, 'utf8')), chunkFiles);
+  const report = keepFiles(full, chunkFiles);
   writeFileSync(join(dir, 'mutation.json'), JSON.stringify(report));
-  rmSync(json);
-  const html = join(REPORT_DIR, 'mutation.html');
-  if (existsSync(html)) renameSync(html, join(dir, 'mutation.html'));
+  rmSync(json, { force: true });
+  moveIfPresent(join(reportDir, 'mutation.html'), join(dir, 'mutation.html'));
   return true;
 }
 
