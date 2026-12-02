@@ -80,6 +80,21 @@ describe('SeedStoInfoV151ReleaseNotesNewsPost1798500000000', () => {
     expect(body).toContain('29 September 2026');
   });
 
+  // The release checklist's "What the release changes on purpose" opens with
+  // this promise, and the post ends with it, after the release information.
+  it('ends by telling members that nothing they made is deleted', async () => {
+    const [{ parameters }] = await runMigration('up');
+    const body = parameters?.[3] as string;
+
+    expect(body).toContain(
+      '**Please note:** nothing you have made is deleted by this update.',
+    );
+    expect(body.indexOf('nothing you have made is deleted')).toBeGreaterThan(
+      body.indexOf('### Release information'),
+    );
+    expect(body.trimEnd()).toMatch(/the ones described above\.$/);
+  });
+
   it("removes the post by its slug on the way down, leaving a Community's", async () => {
     const queries = await runMigration('down');
 
