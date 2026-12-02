@@ -16,9 +16,11 @@ behind them is in the pages they link to.
 | [Incidents](incidents.md)                               | Anything is wrong and you are not yet sure what: recognise, contain, diagnose, recover, record |
 | [Rehearsal](rehearsal.md)                               | Rehearsing these runbooks on the local Docker stack                                            |
 
-Creating the Render services, and rehearsing these runbooks on them, is FC-052
-([#1287](https://app.shortcut.com/startrekonlineinfo/story/1287)), done last. Anything marked
-**to confirm on Render (FC-052)** has not been checked against the live account yet.
+Rehearsing these runbooks on Render is FC-052
+([#1287](https://app.shortcut.com/startrekonlineinfo/story/1287)). The production facts they
+depended on were read from the live account on 2 December 2026 and are in
+[Render services: confirmed on Render](render-services.md#confirmed-on-render), with what is
+still open.
 
 ## Principles
 

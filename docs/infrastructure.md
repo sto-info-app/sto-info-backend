@@ -24,13 +24,10 @@ and incidents — is in the [operations runbooks](operations/README.md).
 npm install && npm run build
 ```
 
-**Start Command:**
-
-```bash
-npm run start:render
-```
-
-`start:render` runs `npm run migration:run` and then `npm run start:prod`, so every deploy applies
+**Start Command:** development and staging use `npm run start:render`, which runs
+`npm run migration:run` and then `npm run start:prod`. Production runs `npm run migration:run` as
+its pre-deploy command and starts with
+`NODE_OPTIONS=--max-old-space-size=384 npm run start:prod`. Either way, every deploy applies
 pending migrations before the API starts. A rollback does the same with the older build's
 migrations, which against a newer database is a no-op; see
 [Rolling back the application](image-delivery.md#rolling-back-the-application).
@@ -102,14 +99,14 @@ Optional (seed user):
 
 - **Service Type:** PostgreSQL (Managed)
 - **Version:** PostgreSQL 18
-- **Plan:** Basic-256mb
-- **Backups:** 7-day logical backup retention
+- **Plan:** `basic_256mb`, in Frankfurt, with a 1 GB disk and disk autoscaling off
+- **Backups:** point-in-time recovery over the past 7 days (the workspace is on Render's Pro plan).
+  Logical exports are made on demand only, and kept for 7 days
 - **Extensions:** No additional extensions enabled (e.g., `uuid-ossp`, `pg_trgm`).
 
-> TODO: Verify the managed Postgres version/plan/backup retention/extensions from the Render dashboard (and update this section if they differ).
-> The plan, its connection limit and its backup retention are to confirm on Render in FC-052; see
-> [Render services](operations/render-services.md#to-confirm-on-render-fc-052). The restore
-> procedure is [Restore](operations/restore.md).
+The version, plan, disk, connection limit and backups were read from Render on 2 December 2026;
+see [Render services](operations/render-services.md#confirmed-on-render). The restore procedure
+is [Restore](operations/restore.md).
 
 ### Redis Service Configuration
 
