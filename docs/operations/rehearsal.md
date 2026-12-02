@@ -128,7 +128,7 @@ nothing but the database could have remembered it (see
 ## On Render (FC-052)
 
 Creating the Render services, and rehearsing these runbooks on them, is FC-052, done last. The
-local stack stands in for R2 (MinIO) and the scanner; nothing stands in for Render itself, so
-FC-052 also confirms what these pages mark "to confirm on Render": the PostgreSQL plan, its
-connection limit and backup retention, the dashboard's restore and suspend steps, the regions and
-the secret names. See [Render services](render-services.md#to-confirm-on-render-fc-052).
+local stack stands in for R2 (MinIO) and the scanner; nothing stands in for Render itself. The
+PostgreSQL plan, its connection limit and backups, the regions and the secret names were confirmed
+on the live account on 2 December 2026; the dashboard's restore and suspend steps are still to
+rehearse. See [Render services](render-services.md#confirmed-on-render).

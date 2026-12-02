@@ -8,21 +8,28 @@ its [infrastructure documentation](../../../sto-info-file-scan-worker/docs/infra
 - [Deploy order](#deploy-order)
 - [Secrets](#secrets)
 - [Connection budgets](#connection-budgets)
-- [To confirm on Render (FC-052)](#to-confirm-on-render-fc-052)
+- [Confirmed on Render](#confirmed-on-render)
 
 ## The services
 
-| Service                                        | Type                              | How it starts                                                                     | Health                                                       |
-| ---------------------------------------------- | --------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| Backend (`sto-info-backend`)                   | Web service, Node runtime         | Build `npm install && npm run build`; start `npm run start:render`                | Render probes `/health/ready`                                |
-| File scan worker (`sto-info-file-scan-worker`) | Background worker, Docker runtime | The image's entrypoint (s6): migrations, then `clamd`, `freshclam` and the worker | Not probed; the worker pauses itself, and writes a heartbeat |
-| PostgreSQL                                     | Managed, PostgreSQL 18            | —                                                                                 | —                                                            |
-| Redis                                          | Managed, Starter                  | —                                                                                 | —                                                            |
+| Service                                        | Type                              | How it starts                                                                                      | Health                                                       |
+| ---------------------------------------------- | --------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Backend (`sto-info-backend`)                   | Web service, Node runtime         | Build `npm install; npm run build`; pre-deploy `npm run migration:run`; start `npm run start:prod` | Render probes `/health/ready`                                |
+| File scan worker (`sto-info-file-scan-worker`) | Background worker, Docker runtime | The image's entrypoint (s6): migrations, then `clamd`, `freshclam` and the worker                  | Not probed; the worker pauses itself, and writes a heartbeat |
+| PostgreSQL                                     | Managed, PostgreSQL 18            | —                                                                                                  | —                                                            |
+| Redis                                          | Managed, Starter                  | —                                                                                                  | —                                                            |
 
 ### The backend
 
-- **Start.** `start:render` is `npm run migration:run && npm run start:prod`: every deploy, and
-  every rollback, runs the build's pending migrations before the API starts.
+- **Migrations, then start.** Production runs `npm run migration:run` as Render's pre-deploy
+  command, on a separate instance after the build and before the new instance starts, and then
+  starts with `NODE_OPTIONS=--max-old-space-size=384 npm run start:prod` (both as in
+  `render/production.yaml`, and read back from Render on 2 December 2026). The effect is what
+  `start:render` (`npm run migration:run && npm run start:prod`) gives elsewhere: every deploy runs
+  the build's pending migrations before the API starts. If the pre-deploy command fails or runs
+  past Render's 30 minutes, the whole deploy fails and the previous one keeps serving. Render's
+  documentation does not say whether a rollback runs the pre-deploy command again. Against a newer
+  database it would find nothing to do in any case.
 - **Then the restore check.** `main.ts` runs `RestoreCheckService.run()` after the application is
   built and before `app.init()`, so nothing listens — no route, socket, queue worker or scheduled
   job — until the four ledgers have been compared with the database. While the quarantine bucket
@@ -41,8 +48,8 @@ its [infrastructure documentation](../../../sto-info-file-scan-worker/docs/infra
 - **Instances.** One, with auto-scaling off ([Infrastructure](../infrastructure.md#scaling-configuration)).
   More are safe: the restore check and the alert cron each hold a PostgreSQL advisory lock, and
   chat's socket.io traffic goes through the Redis adapter.
-- **Deploys.** From the `production` branch, per [Infrastructure](../infrastructure.md#backend-web-service-configuration),
-  whose own TODO to confirm the service name and branch still stands.
+- **Deploys.** The service is `sto-info-backend`, in Frankfurt, and deploys automatically on each
+  commit to the `production` branch (read from Render on 2 December 2026).
 
 ### The file scan worker
 
@@ -52,7 +59,7 @@ Declared in the worker's `render/production.yaml`; the reasons are in ADR-0020 a
 - **Docker**, because `clamd` lives in the image. The signature database is baked in at build time,
   so `clamd` answers about seven seconds after the container starts.
 - **Region Frankfurt**, to keep uploaded roster material in the EU.
-- **Plan: the smallest with 2 GB of memory.** `render/production.yaml` deliberately does not name it. Measured
+- **Plan: `standard`, the smallest with 2 GB of memory.** `render/production.yaml` names it. Measured
   peaks are about 1,068 MiB through a signature reload, with `ConcurrentDatabaseReload no`; see
   [Scanner signatures](scanner-signatures.md#reloads-and-memory).
 - **One instance.** `render/production.yaml` sets no count. Several can run at once safely — an attempt is
@@ -130,9 +137,9 @@ the worker's role in the new database with the grants below.
 Each service names its secret in `AWS_SECRET_NAME` and reads it with the two AWS keys Render
 holds, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Those two, per service, are the only
 credentials in Render's environment: there is no `DB_PASSWORD` anywhere. Locally both applications
-share `sto_info_app_local_dev`. The production secret's name, and whether the worker has one of its
-own, are to confirm on Render (FC-052); the worker's documentation says its AWS key reaches one
-secret and nothing else.
+share `sto_info_app_local_dev`. Production's backend reads `sto_info_app_prod`. The production worker
+has a secret of its own, read by its own IAM user, which may only call `GetSecretValue` on that one
+secret (FC-059). Its name is whatever the worker's `AWS_SECRET_NAME` holds on Render.
 
 Never paste a value into a ticket, a log, a chat or this repository. The shapes below are key names
 only. How keys are rotated and revoked is in
@@ -185,8 +192,12 @@ environment issued it. See the worker's
 ## Connection budgets
 
 The backend's deploy starts the new instance before the old one stops, and the old one keeps
-serving until the new one is healthy; assume the worker's overlaps the same way. For the length of
-a deploy, then, a service holds its connections twice. Plan for that peak, not the steady state.
+serving until the new one is healthy. The worker's overlaps the same way. Render's zero-downtime
+deploy covers background workers as well as web services. It starts the new instance, sends the old
+one `SIGTERM` 60 seconds after the new one is live, and sends `SIGKILL` if the old one has not
+exited after the shutdown delay (30 seconds by default). A persistent disk would turn this off, but
+neither service has one ([Render: deploys](https://render.com/docs/deploys)). For the length of a
+deploy, then, a service holds its connections twice. Plan for that peak, not the steady state.
 
 ### Redis
 
@@ -207,42 +218,58 @@ Neither application sets a pool size: `config/typeorm.config.ts` passes no `pool
 and nor does the worker's. So node-postgres's default applies, **at most 10 connections per
 DataSource**, opened as needed.
 
-| Holder                                          | DataSources                                                                                                                                       | Connections at most                                                                                   |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Each backend instance                           | One (`TypeOrmModule.forRootAsync` in `app.module.ts`)                                                                                             | 10. The restore check and the alert run each hold one of them for their advisory lock while they work |
-| Each worker instance                            | One (`app.module.ts`)                                                                                                                             | 10                                                                                                    |
-| The backend's `migration:run` in `start:render` | Two in turn, in a separate process that exits before the API starts: a bootstrap one that creates the schema if absent, then the migration runner | A couple, briefly, while the old instance is still serving                                            |
-| The worker's `migrate` oneshot                  | The same pattern                                                                                                                                  | A couple, briefly                                                                                     |
-| One backend and one worker, both mid-deploy     |                                                                                                                                                   | About 44                                                                                              |
+| Holder                                      | DataSources                                                                                                                                       | Connections at most                                                                                   |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Each backend instance                       | One (`TypeOrmModule.forRootAsync` in `app.module.ts`)                                                                                             | 10. The restore check and the alert run each hold one of them for their advisory lock while they work |
+| Each worker instance                        | One (`app.module.ts`)                                                                                                                             | 10                                                                                                    |
+| The backend's pre-deploy `migration:run`    | Two in turn, in a separate process that exits before the API starts: a bootstrap one that creates the schema if absent, then the migration runner | A couple, briefly, while the old instance is still serving                                            |
+| The worker's `migrate` oneshot              | The same pattern                                                                                                                                  | A couple, briefly                                                                                     |
+| One backend and one worker, both mid-deploy |                                                                                                                                                   | About 44                                                                                              |
 
 Add one for each person connected with `psql`, and 10 for any script that starts its own
 application context against the database (`scripts/replay-fleet-rosters.ts` does). Each further
 backend instance adds 10, and 10 more while it deploys.
 
-The production plan's connection limit is not known yet. Check the figure above against it in
-FC-052; if it is too tight, the fix is a `poolSize` in both applications' TypeORM options, not a
-larger plan by default.
+Production's `max_connections` is 103, with 3 of them kept for superusers, so 100 are left for
+the two applications' roles. Neither `sto_info_app_prod_user` nor `sto_info_worker` has a limit of
+its own. The peak above, about 44, leaves more than half spare. On 2 December 2026, with only the
+backend running, 5 were in use. If the budget ever gets too tight, the fix is a `poolSize` in both
+applications' TypeORM options, not a larger plan by default.
 
-## To confirm on Render (FC-052)
+## Confirmed on Render
 
-These are not known, and are checked on the live account in FC-052 rather than guessed here.
+Read from the live account through Render's API and its billing page, and from Render's documentation, on
+2 December 2026 (FC-059, [#1471](https://app.shortcut.com/startrekonlineinfo/story/1471)).
 
-- **The production PostgreSQL plan.** [Infrastructure](../infrastructure.md#database-service-configuration)
-  records Basic-256mb, but under a TODO nobody has closed.
-- **Its connection limit**, against the budget above.
-- **Its backup retention**, and whether point-in-time recovery is available on it. The same page
-  records "7-day logical backup retention", equally unchecked. [Restore](restore.md) depends on it.
-- **The backend's region.** The worker is in Frankfurt; it reaches PostgreSQL and Redis on
-  Render's private network only if they share its region.
-- **The production secret's name**, and whether the worker has its own.
-- **The worker's plan name** for 2 GB.
-- **The backend on 512 MB with `NODE_OPTIONS=--max-old-space-size=384`** (FC-044): set it, then
-  run the launch load against Render and confirm the resident set stays inside the plan through a
-  long replay and the chat peak. If it does not, the next plan up, cap unchanged.
-- **Only what comes through Cloudflare is served** (FC-044). Before the release: put a long random
-  `cloudflareOriginVerifySecret` in the production secret (and a different one in the dev
-  secret); add a Cloudflare Transform Rule on `api.startrekonline.info` (and `dev-api.`) that sets
-  `X-Origin-Verify` to it; check that the site, sign-in and chat's socket work through Cloudflare,
-  and that a request straight to the origin is refused `403` while `/health/ready` still answers;
-  then switch off the service's `onrender.com` subdomain. The backend refuses to start without the
-  secret. See [Infrastructure: origin proxy trust](../infrastructure.md#origin-proxy-trust).
+| Fact                       | Production                                                                                                                                                                                                                                                                                                                         |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PostgreSQL                 | `sto_info_app_prod` (`dpg-cv30odqj1k6c739qlpug-a`), PostgreSQL 18, plan `basic_256mb` (0.1 CPU, 256 MB), Frankfurt. No high availability, no read replicas, no connection pooler                                                                                                                                                   |
+| Its disk                   | 1 GB, with disk autoscaling **off**. The database was 68 MB                                                                                                                                                                                                                                                                        |
+| Its connection limit       | `max_connections` 103, of which 3 are kept for superusers: see [PostgreSQL](#postgresql) above                                                                                                                                                                                                                                     |
+| Point-in-time recovery     | Render backs up every paid instance continuously. The workspace is on the **Pro** plan, so the window is the **past 7 days** (it would be 3 on Hobby). A recovery cannot target the last ten minutes. It makes a **new** instance and leaves the original in place ([Render: backups](https://render.com/docs/postgresql-backups)) |
+| Logical backups            | None are taken automatically. Exports are made on demand from the database's Recovery page, and Render keeps each for 7 days whatever the workspace plan                                                                                                                                                                           |
+| Backend                    | `sto-info-backend` (`srv-ctppvgqj1k6c739m17i0`), web service, Node, plan `starter` (0.5 CPU, 512 MB), Frankfurt, one instance, health check `/health/ready`, auto-deploy on commit to `production`                                                                                                                                 |
+| File scan worker           | `sto-info-file-scan-worker` (`srv-dc7p8ctg1s2s73fmntbg`), background worker, Docker, plan `standard` (1 CPU, 2 GB), Frankfurt, one instance, no auto-deploy, branch `production`                                                                                                                                                   |
+| Key Value                  | `sto-info-redis-rate-limiting` (`red-d5kiis3e5dus73aatql0`), Valkey 8.1.4, plan `starter`, Frankfurt, `maxmemoryPolicy` `noeviction`, persistence `journal_snapshot`                                                                                                                                                               |
+| Regions                    | All four are in Frankfurt, so the worker and the backend reach PostgreSQL and Key Value on Render's private network                                                                                                                                                                                                                |
+| Secrets                    | The backend reads `sto_info_app_prod`. The worker reads a secret of its own: see [Secrets](#secrets)                                                                                                                                                                                                                               |
+| Worker deploys             | Overlap old and new instances like the backend's: see [Connection budgets](#connection-budgets)                                                                                                                                                                                                                                    |
+| A fresh signature download | **Manual Deploy › Clear build cache & deploy** on the worker's Deploys page                                                                                                                                                                                                                                                        |
+
+### Still open
+
+- **The 1 GB disk with autoscaling off.** The database is far from full. Turning on disk
+  autoscaling, or an alert on disk use, would stop a full disk from making the database read-only.
+- **The backend on 512 MB with `NODE_OPTIONS=--max-old-space-size=384`** (FC-044). The cap is set.
+  Next, run the launch load against Render and confirm the resident set stays inside the plan
+  through a long replay and the chat peak. If it does not, move to the next plan up and leave the
+  cap unchanged. This belongs to the release rehearsals.
+- **Only what comes through Cloudflare is served** (FC-044). Production's
+  `cloudflareOriginVerifySecret` and the Transform Rule on `api.startrekonline.info` are in place
+  (FC-059). Once the release is deployed, check that:
+  - the site, sign-in and chat's socket work through Cloudflare;
+  - a request straight to the origin is refused `403`, while `/health/ready` still answers.
+
+  Then switch off the service's `onrender.com` subdomain, which was still on on 2 December 2026.
+  The backend refuses to start without the secret. See
+  [Infrastructure: origin proxy trust](../infrastructure.md#origin-proxy-trust).
