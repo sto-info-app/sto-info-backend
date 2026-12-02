@@ -129,7 +129,9 @@ This news post covers the following releases:
 
 - [Backend v1.5.1](https://github.com/sto-info-app/sto-info-backend/releases/tag/v1.5.1)
 - [Frontend v1.5.1](https://github.com/sto-info-app/sto-info-frontend/releases/tag/v1.5.1)
-- [File scan worker v1.0.1](https://github.com/sto-info-app/sto-info-file-scan-worker/releases/tag/v1.0.1), a new service making its first production release`,
+- [File scan worker v1.0.1](https://github.com/sto-info-app/sto-info-file-scan-worker/releases/tag/v1.0.1), a new service making its first production release
+
+**Please note:** nothing you have made is deleted by this update. Everything you have added to STO Info carries over, and the only changes to it are the ones described above.`,
     },
   ];
 
