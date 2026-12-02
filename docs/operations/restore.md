@@ -13,12 +13,13 @@ denies before anything is served. Account closures are reapplied too.
 
 ## Before you start
 
-- **The plan and its backups are to confirm on Render (FC-052).** Which plan production is on, how
-  long its backups are kept and whether point-in-time recovery is available are not known yet;
-  see [Render services](render-services.md#to-confirm-on-render-fc-052). This runbook assumes the
-  restore produces a **new** database, leaving the old one in place. The dashboard steps
-  (suspending a service, restoring, pointing a service at a new database) are rehearsed on Render
-  in FC-052.
+- **Restore from point-in-time recovery.** Production's PostgreSQL (`basic_256mb`) is backed up
+  continuously. The workspace is on Render's Pro plan, so it can be restored to any moment in the past 7 days,
+  but not the last ten minutes. The restore makes a **new** database and leaves
+  the old one in place, which is what this runbook assumes. Render takes no logical backups by
+  itself; an export made on demand is kept for 7 days. See
+  [Render services](render-services.md#confirmed-on-render). The dashboard steps (suspending a service, restoring, pointing a service at a new
+  database) are still to be rehearsed on Render.
 - **One database, two schemas.** The backend's `sto_info_app` and the worker's `sto_info_worker`
   are in the same database, so both go back to the backup's moment together. Each application's
   role must exist in the restored database with the password in its secret (`dbPassword`).
@@ -67,8 +68,8 @@ denies before anything is served. Account closures are reapplied too.
 7. **Point both services at the restored database**: `DB_HOST`, `DB_PORT`, `DB_NAME` and
    `DB_USERNAME` on the backend and on the worker. The passwords are in the AWS secrets, not on
    Render.
-8. **Start the backend first.** `start:render` runs its migrations — any added since the backup —
-   and then the restore check. Watch its log for `[reconcile] Restore check finished - …`. Until it
+8. **Start the backend first**, with a manual deploy, so that its migrations run as the pre-deploy
+   command (`start:render` elsewhere) — any added since the backup — and then the restore check. Watch its log for `[reconcile] Restore check finished - …`. Until it
    appears, the API does not listen; if `Restore check failed` repeats, fix what its `Reason` names
    ([Readiness and heartbeats](readiness-and-heartbeats.md#the-backend)).
 9. **Then start the worker.** Its migrations run, and it resends stranded verdicts as it starts.
