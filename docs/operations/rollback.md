@@ -31,8 +31,10 @@ bypass. The detail of that defence is in
 
 ## Rolling back code
 
-Render's rollback redeploys an earlier build. `start:render` runs that build's `migration:run`
-first; against a newer database it finds nothing to do, so the old build runs on today's schema.
+Render's rollback redeploys an earlier build, skipping the build step. In production, whether it
+runs that build's pre-deploy `migration:run` again is not in Render's documentation; elsewhere
+`start:render` runs it first. Either way, against a newer database there is nothing to do, so the
+old build runs on today's schema.
 
 1. **Never below the Fleet Community v1 release in production.** Every production release before
    it, including 1.4.23 (production on 30 September 2026), predates FC-012 and uploads pictures
