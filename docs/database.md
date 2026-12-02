@@ -518,9 +518,8 @@ The budget across both applications, with a deploy's overlap, is in
 
 **Render.com Backups:**
 
-- Managed PostgreSQL includes automatic backups
-- The plan, its backup retention and whether point-in-time recovery is available are to confirm on
-  Render in FC-052; see [Render services](operations/render-services.md#to-confirm-on-render-fc-052)
+- Production (`basic_256mb`) has point-in-time recovery over the past 7 days (the workspace is on Render's Pro plan), restoring into a new instance. Logical exports are on demand only, kept
+  for 7 days. See [Render services](operations/render-services.md#confirmed-on-render)
 
 **Restoring:** follow the [restore runbook](operations/restore.md). The backend's schema and the
 file scan worker's are in the same database, so both go back together. At every boot, before the
