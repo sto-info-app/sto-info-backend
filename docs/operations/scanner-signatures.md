@@ -51,9 +51,8 @@ stops; the alert gives twelve hours to find out why.
    start. The worker pauses for a few seconds while `clamd` loads the image's database, and then
    again if that database is itself over 48 hours old, until `freshclam` succeeds.
 5. **Rebuild the image** if the container cannot update at all and the deadline is close: a fresh
-   build downloads a fresh database. On Render, deploy the worker again with the build cache
-   cleared, so the download step is not reused from cache (the exact option is to confirm on
-   Render, FC-052).
+   build downloads a fresh database. On Render, use **Manual Deploy › Clear build cache & deploy**
+   on the worker's Deploys page, so the download step is not reused from cache.
 6. **Past 48 hours, let it stay paused.** That is the design: uploads wait, nothing is published
    unscanned, and everything waiting is scanned when the signatures are fresh. Do not raise
    `CLAMAV_MAX_DEFINITION_AGE_HOURS` to get round it.
