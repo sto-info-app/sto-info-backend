@@ -20,25 +20,26 @@ Current overrides in `package.json`:
 
 ```json
 "overrides": {
-  "glob@>=9.0.0 <14.0.2": "^14.0.6",
-  "minimatch@>=7.0.0 <11.0.1": "^11.0.9",
+  "glob@>=9.0.0 <14.0.6": "^14.0.6",
+  "minimatch@>=7.0.0 <11.0.8": "^11.0.9",
   "typed-rest-client": {
     "qs": "^6.17.1"
-  }
+  },
+  "ws@>=8.0.0 <8.23.0": "^8.23.1"
 }
 ```
 
-Re-checked on **2026-11-24** during the dependency refresh. Each entry was confirmed by removing it, resolving the tree again and re-auditing: without it an advisory returns. `npm audit --omit=dev` and the full `npm audit` both report nothing at any severity. The `deepmerge` advisory (GHSA-gcqx-w48m-w2h4) the full audit used to report was withdrawn on 2026-11-16, see [SECURITY.md](../SECURITY.md#known-dependency-advisory-follow-up).
+Re-checked on **2026-12-02**, when the `ws` entry was added. Each of the three older entries was confirmed by removing it, resolving the tree again and re-auditing: without `glob` the audit reports 18 moderate, without `minimatch` 18 moderate, and without `qs` 2 moderate. `npm audit --omit=dev` and the full `npm audit` both report nothing at any severity. The `deepmerge` advisory (GHSA-gcqx-w48m-w2h4) the full audit used to report was withdrawn on 2026-11-16, see [SECURITY.md](../SECURITY.md#known-dependency-advisory-follow-up).
 
-The `glob` and `minimatch` keys carry a version range, so each applies only to copies inside its advisory and leaves patched copies alone. Once every consumer asks for a fixed release the key matches nothing and can be deleted. Both move a dependency across a major version from what its parent declared, so `npm run lint`, `npm run build`, the full test suite with coverage and `npm run test:fuzz` were run against them on 2026-11-13.
+The `glob`, `minimatch` and `ws` keys carry a version range, so each applies only to copies inside its advisories and leaves patched copies alone. Once every consumer asks for a fixed release the key matches nothing and can be deleted. The `glob` and `minimatch` keys move a dependency across a major version from what its parent declared, so `npm run lint`, `npm run build`, the full test suite with coverage and `npm run test:fuzz` were run against them on 2026-11-13. Two more advisories published on 2026-12-01 reach past their old upper bounds, so on 2026-12-02 the keys were widened from `<14.0.2` and `<11.0.1` to `<14.0.6` and `<11.0.8`. The forced releases were already patched, so nothing installed changed.
 
 #### `glob`
 
-- **Vulnerability**: [GHSA-3g3m-2fjr-6pw4](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4) — cancelling a glob walk through its `AbortSignal` does not stop it, so the walk keeps traversing the filesystem after a timeout. Moderate. Covers every `glob` from `9.0.0` to `14.0.1`; the fix (`14.0.2`) was not backported to the 10.x or 13.x lines.
+- **Vulnerabilities**: [GHSA-3g3m-2fjr-6pw4](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4) — cancelling a glob walk through its `AbortSignal` does not stop it, so the walk keeps traversing the filesystem after a timeout. Moderate. Covers `glob` `9.0.0` to `13.0.6` and `14.0.0` to `14.0.1`. [GHSA-qxr8-q827-836c](https://github.com/advisories/GHSA-qxr8-q827-836c) (published 2026-12-01) — `ignore` patterns skip the brace-expansion limit applied to the main pattern. Moderate. Covers `13.0.5` to `14.0.5`. Together they leave `14.0.6` as the only fixed line.
 - **Root cause**: `@nestjs-modules/mailer@4.0.0` exact-pins `glob@13.0.6`, which puts it in the **production** tree, although the backend never passes the mailer a template directory to glob. In the development tree `test-exclude@7.0.2` (under `babel-plugin-istanbul`) asks for `glob@^10.4.1`, and `@jest/reporters`, `jest-config` and `jest-runtime` `30.5.2` for `glob@^13.0.6`.
-- **Override**: `"glob@>=9.0.0 <14.0.2": "^14.0.6"` — every vulnerable copy resolves to the same `glob@14` that `rimraf` and `@sentry/bundler-plugins` already use.
+- **Override**: `"glob@>=9.0.0 <14.0.6": "^14.0.6"` — every vulnerable copy resolves to the same `glob@14` that `rimraf` and `@sentry/bundler-plugins` already use.
 
-**When it can be removed**: when the mailer, `test-exclude` and Jest all ask for `glob@14.0.2` or later. Check with:
+**When it can be removed**: when the mailer, `test-exclude` and Jest all ask for `glob@14.0.6` or later. Check with:
 
 ```sh
 npm view @nestjs-modules/mailer@latest dependencies.glob
@@ -48,11 +49,11 @@ npm view jest-config@latest dependencies.glob
 
 #### `minimatch`
 
-- **Vulnerability**: [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) — a crafted pattern multiplies the number of pattern parts `minimatch` builds (denial of service). Moderate. Covers `7.0.0` to `11.0.0`; the fix (`11.0.1`) was not backported to the 9.x or 10.x lines.
+- **Vulnerabilities**: [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) — a crafted pattern multiplies the number of pattern parts `minimatch` builds (denial of service). Moderate. Covers `7.0.0` to `11.0.0`. [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4) (published 2026-12-01) — `minimatch.escape()` output can match more or less than the literal input. Moderate. Covers `7.4.0` to `11.0.7`. Neither fix was backported to the 9.x or 10.x lines.
 - **Root cause**: development tree only. `eslint@10.14.0`, `@eslint/config-array@0.23.5`, `@typescript-eslint/typescript-estree@8.72.2`, `test-exclude@7.0.2` and `@stryker-mutator/core@10.1.1` all ask for `minimatch@^10` (`~10.2.4` for Stryker), and the `glob@10` under `test-exclude` for `minimatch@^9`.
-- **Override**: `"minimatch@>=7.0.0 <11.0.1": "^11.0.9"`, raised from `^11.0.8` on 2026-11-24 to track the current release. `@nestjs/cli@12.0.15` already uses `minimatch@11.0.5` and `glob@14` uses `11.0.8`, so no new major enters the tree.
+- **Override**: `"minimatch@>=7.0.0 <11.0.8": "^11.0.9"`, raised from `^11.0.8` on 2026-11-24 to track the current release, and the key widened from `<11.0.1` on 2026-12-02 for the second advisory. `@nestjs/cli@12.0.15` already uses `minimatch@11.0.5` and `glob@14` uses `11.0.8`, so no new major enters the tree.
 
-**When it can be removed**: when `npm ls minimatch` shows nothing below `11.0.1` with the entry deleted. Check with:
+**When it can be removed**: when `npm ls minimatch` shows nothing between `7.0.0` and `11.0.7` with the entry deleted. Check with:
 
 ```sh
 npm view eslint@latest dependencies.minimatch
@@ -67,11 +68,25 @@ npm view @stryker-mutator/core@latest dependencies.minimatch
 - **Override**: `"typed-rest-client": { "qs": "^6.17.1" }` — scoped to the one consumer that pins a vulnerable version. Every other `qs` in the tree (Express, `body-parser`, `supertest`) resolves to a patched `6.16.1` or later from its own range. The scoped form replaced the global `"qs"` entry on 2026-10-27 and was raised from `^6.17.0` on 2026-11-13 to track the current release; `npm ls qs` shows `typed-rest-client` on `6.17.1`.
 - **Raised from `^6.15.2` on 2026-09-03**: the later advisories extended the vulnerable range past `6.15.3`, which the old caret range still permitted.
 
-**When it can be removed**: When Stryker moves to `typed-rest-client@3`. Re-checked 2026-11-24: `typed-rest-client@3` already depends on `qs@^6.16.0`, but `@stryker-mutator/core@10.1.1`, still the newest Stryker, pins `typed-rest-client@~2.3.0`, whose newest release (`2.3.1`) keeps the exact `qs@6.15.1` pin. Check with:
+**When it can be removed**: When Stryker moves to `typed-rest-client@3`. Re-checked 2026-12-02: `typed-rest-client` moved to `qs@^6.16.0` in `3.1.1` (`3.1.0` and earlier are still flagged), but `@stryker-mutator/core@10.1.1`, still the newest Stryker, pins `typed-rest-client@~2.3.0`, whose newest release (`2.3.1`) keeps the exact `qs@6.15.1` pin. Check with:
 
 ```sh
 npm view @stryker-mutator/core@latest dependencies.typed-rest-client
 npm view typed-rest-client@2 dependencies.qs
+```
+
+#### `ws`
+
+- **Vulnerability**: [GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr) (published 2026-12-01) — a flood of pings fills memory with unbounded automatic pong replies (denial of service). High. Covers `ws` `8.0.0` to `8.22.x`; fixed in `8.23.0`.
+- **Production tree, fixed by updating**: `socket.io@4.8.4` reached it through `engine.io@6.6.12` and `socket.io-adapter@2.5.8`, both of which took `ws@~8.21.0`. `engine.io@6.6.13` and `socket.io-adapter@2.5.9` moved to `ws@^8.23.0`, and the lock file was updated to them on 2026-12-02. The production audit gate passes on that update alone, without the override.
+- **Root cause of the override**: development tree only. The test suite's `socket.io-client@4.8.4` → `engine.io-client@6.6.8`, the newest release, still pins `ws@~8.21.0`, and `npm audit fix --force` only offers to downgrade `socket.io-client` to `4.2.0`.
+- **Override**: `"ws@>=8.0.0 <8.23.0": "^8.23.1"`, added 2026-12-02. It lifts that copy to the same `ws@8.23.1` the server uses, so the full `npm audit` is clean too. It moves `engine.io-client` from the `8.21` minor it declares to `8.23`; the full `npm run verify` was run against it on 2026-12-02.
+
+**When it can be removed**: when `engine.io-client` allows `ws@>=8.23.0`. Check with:
+
+```sh
+npm view engine.io-client@latest dependencies.ws
+npm ls ws
 ```
 
 #### `@nestjs-modules/mailer@4` and SendGrid removed (2026-10-27)
