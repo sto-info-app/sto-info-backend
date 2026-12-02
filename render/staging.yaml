@@ -1,6 +1,7 @@
-# Render Blueprint for the STO Info Staging project, "tribble": the Fleet
-# Community branch deployed whole. A Blueprint instance reads this file from
-# the sr/sc-1036-fleet-community branch, with its path given in the
+# Render Blueprint for the STO Info Staging project, "tribble": the
+# development branch deployed whole, as the Fleet Community branch was before
+# it merged. A Blueprint instance reads this file from the development branch,
+# with its path given in the
 # dashboard's Blueprint Path field; render/development.yaml and
 # render/production.yaml describe the other projects.
 #
@@ -20,7 +21,7 @@ services:
     name: sto-info-backend-tribble
     runtime: node
     repo: https://github.com/sto-info-app/sto-info-backend
-    branch: sr/sc-1036-fleet-community
+    branch: development
     region: frankfurt
     # Production's plan, not Development's: free web services share one pool
     # of 750 instance hours a month across the workspace, which Development's

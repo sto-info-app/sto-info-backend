@@ -184,7 +184,9 @@ services:
     name: sto-info-redis-rate-limiting
     region: frankfurt
     plan: starter
-    maxmemoryPolicy: allkeys-lru
+    # BullMQ's jobs must never be evicted, so production refuses writes when
+    # full rather than dropping keys (FC-059, 2 December 2026).
+    maxmemoryPolicy: noeviction
     ipAllowList: []
 
 databases:
