@@ -120,6 +120,25 @@ the worker's role in the new database with the grants below.
    Nothing else in `sto_info_app`: the worker does not read the registry and must not write it.
    Without the grant, the worker's first migration fails and its container stops.
 
+   **Check that the `sto_info_worker` schema does not exist yet.** The worker's first migration
+   creates it with `CREATE SCHEMA IF NOT EXISTS`, so it belongs to the worker's role. A schema
+   that is already there is skipped. If any other role owns it, even empty, the worker cannot
+   create its `_migrations` table: its log shows `permission denied for schema sto_info_worker`,
+   and `migrate` exits 1 and stops the container on every start. The worker's role cannot take
+   the schema over, because the database owner on Render is not a superuser and so cannot hand
+   it across with `ALTER SCHEMA … OWNER TO`. As the database owner, check:
+
+   ```sql
+   SELECT pg_get_userbyid(nspowner) AS owner,
+          (SELECT count(*) FROM pg_class WHERE relnamespace = n.oid) AS objects
+     FROM pg_namespace n
+    WHERE nspname = 'sto_info_worker';
+   ```
+
+   No row is what you want. If the schema belongs to another role and holds nothing, drop it
+   (`DROP SCHEMA sto_info_worker;` refuses if anything is inside), then deploy the worker again.
+   This happened in production on 2 December 2026, with the schema owned by the backend's role.
+
 1. **The backend first.** Its migrations must run before the worker's, because the worker's
    `file_scan_attempt` has a foreign key into `sto_info_app.file_asset`. The failure the other way
    round is loud: the worker's migration does not apply and its container stops.
