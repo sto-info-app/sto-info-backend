@@ -12,6 +12,8 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 
 import { LimitService } from '../../access-control/limit.service';
+import { StoryCapability } from '../collaboration/storytime-story-capability.enum';
+import { STORYTIME_DELETION_REASONS } from '../constants/storytime-deletion.constants';
 import { StorytimeMarkdownService } from '../content/storytime-markdown.service';
 import { ChapterStatus } from '../enums/chapter-status.enum';
 import { StorytimeActivityType } from '../enums/storytime-activity-type.enum';
@@ -100,8 +102,8 @@ describe('StorytimeChapterService', () => {
   };
 
   let imageService: {
-    store: jest.Mock;
-    release: jest.Mock;
+    accept: jest.Mock;
+    withdraw: jest.Mock;
   };
 
   beforeEach(async () => {
@@ -109,8 +111,10 @@ describe('StorytimeChapterService', () => {
     // its own service's business, and these tests are about what the work
     // records afterwards.
     imageService = {
-      store: jest.fn().mockResolvedValue('stored-image-id'),
-      release: jest.fn().mockResolvedValue(undefined),
+      accept: jest
+        .fn()
+        .mockResolvedValue({ assetId: 'asset-1', status: 'SCANNING' }),
+      withdraw: jest.fn().mockResolvedValue(undefined),
     };
 
     manager = {
@@ -761,6 +765,16 @@ describe('StorytimeChapterService', () => {
       expect(neighbours.next).toBeNull();
     });
 
+    // Previous and Next are worked out from the stored order each time, so a
+    // reorder changes them at once rather than leaving stale links behind.
+    it('follows the order the Chapters are stored in', async () => {
+      await service.findNeighbours(middle);
+
+      expect(chapterRepository.find).toHaveBeenCalledWith(
+        expect.objectContaining({ order: { orderIndex: 'ASC' } }),
+      );
+    });
+
     // Navigation is built from readable Chapters only, so a draft between two
     // published ones is stepped over rather than leading to a dead end.
     it('reports nothing for a Chapter that is not readable', async () => {
@@ -865,40 +879,60 @@ describe('StorytimeChapterService', () => {
         service.reorder(storyId, ['a', 'a'], ownerId),
       ).rejects.toThrow(/duplicates/);
     });
+
+    // Reordering is part of managing Chapters, so a Crew member granted other
+    // capabilities but not that one is turned away before anything moves.
+    it('asks for Manage Chapters, and saves nothing without it', async () => {
+      storyService.findEditableOrFail.mockRejectedValue(
+        new ForbiddenException(),
+      );
+
+      await expect(
+        service.reorder(storyId, ['b', 'a'], ownerId),
+      ).rejects.toThrow(ForbiddenException);
+
+      expect(storyService.findEditableOrFail).toHaveBeenCalledWith(
+        storyId,
+        ownerId,
+        StoryCapability.MANAGE_CHAPTERS,
+      );
+      expect(chapterRepository.save).not.toHaveBeenCalled();
+    });
   });
 
   describe('the cover', () => {
     const file = { originalname: 'cover.jpg' } as Express.Multer.File;
 
-    it('records the stored image and what it shows', async () => {
+    it('sends the upload to be scanned, with what it shows', async () => {
       chapterRepository.findOne.mockResolvedValue(buildChapter());
 
-      const saved = await service.setCoverImage(
+      const accepted = await service.setCoverImage(
         chapterId,
         ownerId,
         file,
         'A shuttle on approach',
       );
 
-      expect(imageService.store).toHaveBeenCalledWith({
+      expect(imageService.accept).toHaveBeenCalledWith({
         slot: StorytimeImageSlot.CHAPTER_COVER,
         userId: ownerId,
         entityId: chapterId,
         file,
+        altText: 'A shuttle on approach',
       });
-      expect(saved.coverImageId).toBe('stored-image-id');
-      expect(saved.coverImageAlt).toBe('A shuttle on approach');
-      expect(saved.version).toBe(2);
+      expect(accepted).toEqual({ assetId: 'asset-1', status: 'SCANNING' });
     });
 
-    it('releases the cover it replaced', async () => {
+    // The cover is what a Chapter looks like when its link is shared, so
+    // the one it already has stays until a scanner clears the new one.
+    it('leaves the Chapter untouched while the upload is scanned', async () => {
       chapterRepository.findOne.mockResolvedValue(
         buildChapter({ coverImageId: 'old-cover' }),
       );
 
       await service.setCoverImage(chapterId, ownerId, file, 'A shuttle');
 
-      expect(imageService.release).toHaveBeenCalledWith('old-cover');
+      expect(chapterRepository.save).not.toHaveBeenCalled();
     });
 
     it('refuses somebody who may not manage these Chapters', async () => {
@@ -911,7 +945,7 @@ describe('StorytimeChapterService', () => {
         service.setCoverImage(chapterId, ownerId, file, 'A shuttle'),
       ).rejects.toThrow(ForbiddenException);
 
-      expect(imageService.store).not.toHaveBeenCalled();
+      expect(imageService.accept).not.toHaveBeenCalled();
     });
 
     it('clears the description along with the cover', async () => {
@@ -923,7 +957,11 @@ describe('StorytimeChapterService', () => {
 
       expect(saved.coverImageId).toBeNull();
       expect(saved.coverImageAlt).toBeNull();
-      expect(imageService.release).toHaveBeenCalledWith('cover-1');
+      expect(imageService.withdraw).toHaveBeenCalledWith(
+        StorytimeImageSlot.CHAPTER_COVER,
+        chapterId,
+        'cover-1',
+      );
     });
 
     it('refuses a removal from somebody who may not manage them', async () => {
@@ -951,6 +989,28 @@ describe('StorytimeChapterService', () => {
       expect(storyRepository.update).toHaveBeenCalledWith(
         storyId,
         expect.objectContaining({ publishedChapterCount: 0 }),
+      );
+    });
+
+    // A deleted Chapter cannot be brought back, so its cover goes with it,
+    // once the Chapter has stopped pointing at it.
+    it('withdraws its cover once deleted', async () => {
+      chapterRepository.findOne.mockResolvedValue(
+        buildChapter({ coverImageId: 'cover-1' }),
+      );
+      imageService.withdraw.mockImplementation(() => {
+        expect(chapterRepository.softDelete).toHaveBeenCalledWith(chapterId);
+
+        return Promise.resolve(undefined);
+      });
+
+      await service.remove(chapterId, ownerId);
+
+      expect(imageService.withdraw).toHaveBeenCalledWith(
+        StorytimeImageSlot.CHAPTER_COVER,
+        chapterId,
+        'cover-1',
+        STORYTIME_DELETION_REASONS.CHAPTER,
       );
     });
   });

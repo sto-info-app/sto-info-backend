@@ -1,9 +1,17 @@
-import { ForbiddenException, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 
+import { NotificationEmailType } from 'src/notification/email/notification-email-type.enum';
+
 import { NotificationService } from '../../notification/notification.service';
 import { ArcCapability } from '../collaboration/storytime-arc-capability.enum';
+import { StorytimeCreditableMemberService } from '../crew/storytime-creditable-member.service';
 import { CollaborationInvitationStatus } from '../enums/collaboration-invitation-status.enum';
 import { StorytimeArcCollaboratorEntity } from './entities/storytime-arc-collaborator.entity';
 import { StorytimeArcEntity } from './entities/storytime-arc.entity';
@@ -23,6 +31,11 @@ describe('StorytimeArcCollaboratorService', () => {
     findAccessibleOrFail: jest.Mock;
   };
   let notificationService: { createNotification: jest.Mock };
+  let memberService: {
+    requireUserId: jest.Mock;
+    searchAmong: jest.Mock;
+    findUsernames: jest.Mock;
+  };
 
   const curatorId = 'curator-1';
   const memberId = 'member-1';
@@ -80,6 +93,23 @@ describe('StorytimeArcCollaboratorService', () => {
     notificationService = {
       createNotification: jest.fn().mockResolvedValue(undefined),
     };
+    // Two known usernames; anything else is nobody, as the real lookup says.
+    memberService = {
+      requireUserId: jest.fn((username: string) => {
+        const known: Record<string, string> = {
+          'friend.member': memberId,
+          'the.curator': curatorId,
+        };
+
+        return known[username]
+          ? Promise.resolve(known[username])
+          : Promise.reject(
+              new BadRequestException(`No member is called '${username}'`),
+            );
+      }),
+      searchAmong: jest.fn().mockResolvedValue([]),
+      findUsernames: jest.fn().mockResolvedValue(new Map()),
+    };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -90,6 +120,10 @@ describe('StorytimeArcCollaboratorService', () => {
         },
         { provide: StorytimeArcService, useValue: arcService },
         { provide: NotificationService, useValue: notificationService },
+        {
+          provide: StorytimeCreditableMemberService,
+          useValue: memberService,
+        },
       ],
     }).compile();
 
@@ -113,7 +147,7 @@ describe('StorytimeArcCollaboratorService', () => {
     it('invites somebody', async () => {
       const invited = await service.invite(
         arcId,
-        { userId: memberId, canManageStories: true },
+        { username: 'friend.member', canManageStories: true },
         curatorId,
       );
 
@@ -125,7 +159,7 @@ describe('StorytimeArcCollaboratorService', () => {
     it('grants nothing until it is accepted', async () => {
       const invited = await service.invite(
         arcId,
-        { userId: memberId, canEditArc: true },
+        { username: 'friend.member', canEditArc: true },
         curatorId,
       );
 
@@ -135,8 +169,36 @@ describe('StorytimeArcCollaboratorService', () => {
       expect(invited.acceptedAt).toBeNull();
     });
 
+    // Nobody can know another member's identifier, so an invitation names
+    // them by the username they display (sc-1526).
+    it('finds the member by their username', async () => {
+      await service.invite(arcId, { username: 'friend.member' }, curatorId);
+
+      expect(memberService.requireUserId).toHaveBeenCalledWith('friend.member');
+      expect(collaboratorRepository.findOne).toHaveBeenCalledWith({
+        where: { arcId, userId: memberId },
+      });
+    });
+
+    it('refuses a username nobody has', async () => {
+      await expect(
+        service.invite(arcId, { username: 'nobody.at.all' }, curatorId),
+      ).rejects.toThrow(BadRequestException);
+      expect(collaboratorRepository.save).not.toHaveBeenCalled();
+    });
+
+    // Otherwise the route would tell a stranger which usernames exist.
+    it('does not look the username up for a caller who may not invite', async () => {
+      arcService.findEditableOrFail.mockRejectedValue(new ForbiddenException());
+
+      await expect(
+        service.invite(arcId, { username: 'friend.member' }, strangerId),
+      ).rejects.toThrow(ForbiddenException);
+      expect(memberService.requireUserId).not.toHaveBeenCalled();
+    });
+
     it('needs permission to manage collaborators', async () => {
-      await service.invite(arcId, { userId: memberId }, curatorId);
+      await service.invite(arcId, { username: 'friend.member' }, curatorId);
 
       expect(arcService.findEditableOrFail).toHaveBeenCalledWith(
         arcId,
@@ -149,7 +211,7 @@ describe('StorytimeArcCollaboratorService', () => {
     it('never grants publishing', async () => {
       const invited = await service.invite(
         arcId,
-        { userId: memberId, canPublish: true },
+        { username: 'friend.member', canPublish: true },
         curatorId,
       );
 
@@ -159,7 +221,7 @@ describe('StorytimeArcCollaboratorService', () => {
     it('grants nothing by default', async () => {
       const invited = await service.invite(
         arcId,
-        { userId: memberId },
+        { username: 'friend.member' },
         curatorId,
       );
 
@@ -170,7 +232,7 @@ describe('StorytimeArcCollaboratorService', () => {
 
     it('refuses to invite the curator', async () => {
       await expect(
-        service.invite(arcId, { userId: curatorId }, curatorId),
+        service.invite(arcId, { username: 'the.curator' }, curatorId),
       ).rejects.toThrow(/already able to do everything/);
     });
 
@@ -183,7 +245,7 @@ describe('StorytimeArcCollaboratorService', () => {
       );
 
       await expect(
-        service.invite(arcId, { userId: memberId }, curatorId),
+        service.invite(arcId, { username: 'friend.member' }, curatorId),
       ).rejects.toThrow(/already been invited/);
     });
 
@@ -197,7 +259,7 @@ describe('StorytimeArcCollaboratorService', () => {
 
       const invited = await service.invite(
         arcId,
-        { userId: memberId },
+        { username: 'friend.member' },
         curatorId,
       );
 
@@ -209,13 +271,14 @@ describe('StorytimeArcCollaboratorService', () => {
     });
 
     it('tells the invited member', async () => {
-      await service.invite(arcId, { userId: memberId }, curatorId);
+      await service.invite(arcId, { username: 'friend.member' }, curatorId);
 
       expect(notificationService.createNotification).toHaveBeenCalledWith(
         expect.objectContaining({
           userId: memberId,
           body: expect.stringContaining('The Long War'),
         }),
+        { email: NotificationEmailType.STORYTIME_ARC_INVITE },
       );
     });
 
@@ -228,10 +291,69 @@ describe('StorytimeArcCollaboratorService', () => {
         notificationService.createNotification.mockRejectedValue(failure);
 
         await expect(
-          service.invite(arcId, { userId: memberId }, curatorId),
+          service.invite(arcId, { username: 'friend.member' }, curatorId),
         ).resolves.toBeDefined();
       },
     );
+  });
+
+  describe('finding members to invite', () => {
+    // The same people a Story's creator would find, with this Arc's own
+    // collaborators standing in for the Story's.
+    it('searches alongside the Arc’s own collaborators', async () => {
+      const matches = [
+        {
+          username: 'friend.member',
+          profilePicture100: null,
+          isCollaborator: true,
+        },
+      ];
+      collaboratorRepository.find.mockResolvedValue([{ userId: memberId }]);
+      memberService.searchAmong.mockResolvedValue(matches);
+
+      await expect(
+        service.findInvitableMembers(arcId, curatorId, 'friend'),
+      ).resolves.toBe(matches);
+      expect(collaboratorRepository.find).toHaveBeenCalledWith({
+        where: { arcId },
+        select: { userId: true },
+      });
+      expect(memberService.searchAmong).toHaveBeenCalledWith(
+        [memberId],
+        'friend',
+      );
+    });
+
+    it('needs permission to manage collaborators', async () => {
+      await service.findInvitableMembers(arcId, curatorId);
+
+      expect(arcService.findEditableOrFail).toHaveBeenCalledWith(
+        arcId,
+        curatorId,
+        ArcCapability.MANAGE_COLLABORATORS,
+      );
+    });
+
+    it('refuses a caller who may not manage collaborators', async () => {
+      arcService.findEditableOrFail.mockRejectedValue(new ForbiddenException());
+
+      await expect(
+        service.findInvitableMembers(arcId, strangerId, 'friend'),
+      ).rejects.toThrow(ForbiddenException);
+      expect(memberService.searchAmong).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('naming collaborators', () => {
+    it('reads back the usernames of the members named', async () => {
+      const usernames = new Map([[memberId, 'friend.member']]);
+      memberService.findUsernames.mockResolvedValue(usernames);
+
+      await expect(
+        service.findUsernamesFor([buildCollaborator()]),
+      ).resolves.toBe(usernames);
+      expect(memberService.findUsernames).toHaveBeenCalledWith([memberId]);
+    });
   });
 
   describe('answering', () => {
@@ -322,7 +444,7 @@ describe('StorytimeArcCollaboratorService', () => {
     it('never moves a collaboration to somebody else', async () => {
       const updated = await service.updateCapabilities(
         collaboratorId,
-        { userId: strangerId },
+        { username: 'a.stranger' },
         curatorId,
       );
 

@@ -9,15 +9,22 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 
-import { In, IsNull, Not, Repository } from 'typeorm';
+import { DataSource, In, IsNull, Not, Repository } from 'typeorm';
+
+import { AcceptedAsset } from 'src/file-assets/services/asset-ingress.service';
 
 import { LimitService } from '../../access-control/limit.service';
+import { StorytimeArcStoryEntity } from '../arcs/entities/storytime-arc-story.entity';
+import { StorytimeChapterEntity } from '../chapters/entities/storytime-chapter.entity';
+import { StorytimeCharacterEntity } from '../characters/entities/storytime-character.entity';
 import { StorytimeCollaboratorAccessService } from '../collaboration/storytime-collaborator-access.service';
 import { StoryCapability } from '../collaboration/storytime-story-capability.enum';
+import { STORYTIME_DELETION_REASONS } from '../constants/storytime-deletion.constants';
 import { STORYTIME_LANGUAGE_CODES } from '../constants/storytime-language.constants';
 import { STORYTIME_LIMITS } from '../constants/storytime-limits.constants';
 import { STORYTIME_POLICY_VERSION } from '../constants/storytime-policy.constants';
 import { StorytimeMarkdownService } from '../content/storytime-markdown.service';
+import { StorytimeCrewCreditEntity } from '../crew/entities/storytime-crew-credit.entity';
 import { StoryStatus } from '../enums/story-status.enum';
 import { StorytimeActivityType } from '../enums/storytime-activity-type.enum';
 import { StorytimeImageSlot } from '../enums/storytime-image-slot.enum';
@@ -26,6 +33,7 @@ import { StorytimeTargetType } from '../enums/storytime-target-type.enum';
 import { StorytimeVisibility } from '../enums/storytime-visibility.enum';
 import { assertImageDescribable } from '../images/storytime-image-alt.utility';
 import { StorytimeImageService } from '../images/storytime-image.service';
+import { StorytimeChapterMediaEntity } from '../media/entities/storytime-chapter-media.entity';
 import { StorytimeOrderingService } from '../shared/storytime-ordering.service';
 import { StorytimeSlugService } from '../shared/storytime-slug.service';
 import { StorytimeActivityFeedService } from '../social/storytime-activity-feed.service';
@@ -37,19 +45,22 @@ import { StorytimeStoryEntity } from './entities/storytime-story.entity';
 /** Stories per page when a caller does not ask for a specific size. */
 const DEFAULT_PAGE_SIZE = 12;
 
+/** The most Stories one title search answers with. */
+const TITLE_SEARCH_LIMIT = 20;
+
 /**
  * Statuses a Story can hold and still be reachable by the public.
  */
-const PUBLICLY_READABLE_STATUSES = [StoryStatus.PUBLISHED];
+const PUBLICLY_READABLE_STATUSES = new Set([StoryStatus.PUBLISHED]);
 
 /**
  * Visibilities that allow a published Story to be opened by anyone holding a
  * link. `PRIVATE` is excluded: it is readable only by the owner.
  */
-const PUBLICLY_READABLE_VISIBILITIES = [
+const PUBLICLY_READABLE_VISIBILITIES = new Set([
   StorytimeVisibility.PUBLIC,
   StorytimeVisibility.UNLISTED,
-];
+]);
 
 /** The artwork a Story carries. */
 export type StoryImageSlot =
@@ -97,6 +108,7 @@ export class StorytimeStoryService {
    * @param _collaboratorAccessService - Decides what a collaborator may do.
    * @param _feedService - Announces publication to the people who follow.
    * @param _imageService - Checks, stores and releases the Story's artwork.
+   * @param _dataSource - Deletes a Story and everything it holds together.
    */
   constructor(
     @InjectRepository(StorytimeStoryEntity)
@@ -108,6 +120,7 @@ export class StorytimeStoryService {
     private readonly _collaboratorAccessService: StorytimeCollaboratorAccessService,
     private readonly _feedService: StorytimeActivityFeedService,
     private readonly _imageService: StorytimeImageService,
+    private readonly _dataSource: DataSource,
   ) {}
 
   /**
@@ -359,6 +372,42 @@ export class StorytimeStoryService {
   }
 
   /**
+   * Lists the Stories a user may act on in a particular way.
+   *
+   * The ones they own come first, in their chosen order, then the ones an
+   * accepted collaboration lets them, by title. Removed Stories are included;
+   * whether they matter is the caller's question.
+   *
+   * @param userId - The user.
+   * @param capability - What they want to do.
+   * @returns The Stories.
+   */
+  async findWithCapabilityForUser(
+    userId: string,
+    capability: StoryCapability,
+  ): Promise<StorytimeStoryEntity[]> {
+    const owned = await this.findOwnedByUser(userId);
+    const ownedIds = new Set(owned.map(story => story.id));
+    const sharedIds = (
+      await this._collaboratorAccessService.findStoryIdsGranting(
+        userId,
+        capability,
+      )
+    ).filter(storyId => !ownedIds.has(storyId));
+
+    if (sharedIds.length === 0) {
+      return owned;
+    }
+
+    const shared = await this._storyRepository.find({
+      where: { id: In(sharedIds) },
+      order: { title: 'ASC' },
+    });
+
+    return [...owned, ...shared];
+  }
+
+  /**
    * Finds a Story by slug for public reading.
    *
    * Removed and unpublished Stories are not returned, so a direct URL cannot
@@ -396,8 +445,8 @@ export class StorytimeStoryService {
   private assertNotRemoved(story: StorytimeStoryEntity | null): void {
     const wasPublic =
       story &&
-      PUBLICLY_READABLE_STATUSES.includes(story.status) &&
-      PUBLICLY_READABLE_VISIBILITIES.includes(story.visibility);
+      PUBLICLY_READABLE_STATUSES.has(story.status) &&
+      PUBLICLY_READABLE_VISIBILITIES.has(story.visibility);
 
     if (
       wasPublic &&
@@ -543,6 +592,33 @@ export class StorytimeStoryService {
       .getManyAndCount();
 
     return { items, total, page, pageSize };
+  }
+
+  /**
+   * Finds published, public Stories whose title contains some text.
+   *
+   * The same Stories a reader could browse to, and no others. `UNLISTED`
+   * Stories are left out for the reason they are left out of the listing: one
+   * must not be discoverable without its link. Somebody holding the link can
+   * still be found by it, through {@link findPublicBySlug}.
+   *
+   * @param term - Part of a title, matched without regard to case.
+   * @returns Up to twenty matches, by title.
+   */
+  findPublicByTitle(term: string): Promise<StorytimeStoryEntity[]> {
+    return this._storyRepository
+      .createQueryBuilder('story')
+      .where('story.status = :status', { status: StoryStatus.PUBLISHED })
+      .andWhere('story.visibility = :visibility', {
+        visibility: StorytimeVisibility.PUBLIC,
+      })
+      .andWhere('story.moderationStatus = :moderationStatus', {
+        moderationStatus: StorytimeModerationStatus.ACTIVE,
+      })
+      .andWhere('LOWER(story.title) LIKE LOWER(:term)', { term: `%${term}%` })
+      .orderBy('story.title', 'ASC')
+      .take(TITLE_SEARCH_LIMIT)
+      .getMany();
   }
 
   /**
@@ -722,7 +798,7 @@ export class StorytimeStoryService {
    * @param slot - Which image is being set.
    * @param file - The cropped upload.
    * @param altText - What the image shows.
-   * @returns The Story, carrying its new artwork.
+   * @returns The asset to ask about, and how far along it is.
    * @throws ForbiddenException when the caller may not edit this Story.
    * @throws BadRequestException when the upload is not usable for the slot.
    */
@@ -732,35 +808,23 @@ export class StorytimeStoryService {
     slot: StoryImageSlot,
     file: Express.Multer.File,
     altText: string,
-  ): Promise<StorytimeStoryEntity> {
-    const story = await this.findEditableOrFail(
+  ): Promise<AcceptedAsset> {
+    await this.findEditableOrFail(
       storyId,
       actingUserId,
       StoryCapability.EDIT_STORY,
     );
 
-    const fields = STORY_IMAGE_FIELDS[slot];
-    const replacedImageId = story[fields.id];
-
-    story[fields.id] = await this._imageService.store({
+    // The Story is not written to. It keeps the artwork it has until a
+    // scanner clears the new picture, and StorytimeStoryImagePublisher sets
+    // the image and its description together at that point — FC-012.
+    return this._imageService.accept({
       slot,
       userId: actingUserId,
       entityId: storyId,
       file,
+      altText,
     });
-    story[fields.alt] = altText;
-    story.updatedByUserId = actingUserId;
-    story.version += 1;
-
-    const saved = await this._storyRepository.save(story);
-
-    // Released only once the Story points at the new image. An upload that
-    // succeeds against a save that fails leaves an image nothing references,
-    // which costs storage; the other order would leave the Story pointing at
-    // an image that no longer exists, which costs the reader a broken page.
-    await this._imageService.release(replacedImageId);
-
-    return saved;
   }
 
   /**
@@ -796,18 +860,29 @@ export class StorytimeStoryService {
 
     const saved = await this._storyRepository.save(story);
 
-    await this._imageService.release(removedImageId);
+    await this._imageService.withdraw(slot, storyId, removedImageId);
 
     return saved;
   }
 
   /**
-   * Soft-deletes a Story.
+   * Soft-deletes a Story, with its Chapters, cast and pictures.
    *
-   * The row is retained so its slug stays reserved and any moderation history
-   * remains reviewable. Its artwork is left in place: a soft delete can be
-   * undone, and coming back to a Story whose banner had been thrown away would
-   * be a worse outcome than the storage it saves.
+   * The rows are kept, marked deleted, so the slug stays reserved and any
+   * moderation history still points at something. Nothing can bring a deleted
+   * Story back, so what it held goes with it, as the author is told it will:
+   * its Chapters and their videos, its cast, its credits and its places in
+   * Arcs, all in one transaction so a Story is never half deleted. Each was
+   * once soft-deleted alone, which left Chapters and cast behind a Story
+   * nobody could reach (18 October 2026).
+   *
+   * Its pictures are withdrawn once that has committed: the banner, the
+   * profile image, every Chapter's cover and every portrait, revoked and
+   * deleted from Cloudflare as a deleted news post's cover is. The records
+   * have stopped pointing at them by then, which is the order withdrawal
+   * expects. One that cannot be withdrawn is logged and left for the sweep
+   * at the next start, rather than failing a delete that has already
+   * happened.
    *
    * @param storyId - The Story to delete.
    * @param actingUserId - The caller.
@@ -815,11 +890,117 @@ export class StorytimeStoryService {
   async remove(storyId: string, actingUserId: string): Promise<void> {
     const story = await this.findOwnedOrFail(storyId, actingUserId);
 
-    story.deletedByUserId = actingUserId;
-    await this._storyRepository.save(story);
-    await this._storyRepository.softDelete(storyId);
+    const { chapters, characters } = await this._dataSource.transaction(
+      async manager => {
+        const live = { storyId, deletedAt: IsNull() };
+        const owned = {
+          chapters: await manager.find(StorytimeChapterEntity, {
+            where: live,
+            select: { id: true, coverImageId: true },
+          }),
+          characters: await manager.find(StorytimeCharacterEntity, {
+            where: live,
+            select: { id: true, portraitImageId: true },
+          }),
+        };
+        const chapterIds = owned.chapters.map(chapter => chapter.id);
+        const characterIds = owned.characters.map(character => character.id);
 
-    this._logger.log(`Story '${story.slug}' deleted by ${actingUserId}`);
+        if (chapterIds.length > 0) {
+          await manager.softDelete(StorytimeChapterMediaEntity, {
+            chapterId: In(chapterIds),
+            deletedAt: IsNull(),
+          });
+          await manager.update(
+            StorytimeChapterEntity,
+            { id: In(chapterIds) },
+            { deletedByUserId: actingUserId },
+          );
+          await manager.softDelete(StorytimeChapterEntity, {
+            id: In(chapterIds),
+          });
+        }
+
+        if (characterIds.length > 0) {
+          await manager.update(
+            StorytimeCharacterEntity,
+            { id: In(characterIds) },
+            { deletedByUserId: actingUserId },
+          );
+          await manager.softDelete(StorytimeCharacterEntity, {
+            id: In(characterIds),
+          });
+        }
+
+        await manager.softDelete(StorytimeCrewCreditEntity, live);
+        await manager.softDelete(StorytimeArcStoryEntity, live);
+
+        story.deletedByUserId = actingUserId;
+        await manager.save(story);
+        await manager.softDelete(StorytimeStoryEntity, storyId);
+
+        return owned;
+      },
+    );
+
+    await this.withdrawPictures([
+      [StorytimeImageSlot.STORY_BANNER, storyId, story.bannerImageId],
+      [StorytimeImageSlot.STORY_PROFILE, storyId, story.profileImageId],
+      ...chapters.map(
+        chapter =>
+          [
+            StorytimeImageSlot.CHAPTER_COVER,
+            chapter.id,
+            chapter.coverImageId,
+          ] as const,
+      ),
+      ...characters.map(
+        character =>
+          [
+            StorytimeImageSlot.CHARACTER_PORTRAIT,
+            character.id,
+            character.portraitImageId,
+          ] as const,
+      ),
+    ]);
+
+    this._logger.log(
+      `Story '${story.slug}' deleted by ${actingUserId} - Chapters: ${chapters.length}, Characters: ${characters.length}`,
+    );
+  }
+
+  /**
+   * Withdraws the pictures a deleted Story held, one at a time.
+   *
+   * A picture that fails is logged and the rest still go; the sweep at the
+   * next start finds any picture a deleted work still holds.
+   *
+   * @param pictures - Each slot, the work it belonged to and its image.
+   */
+  private async withdrawPictures(
+    pictures: ReadonlyArray<
+      readonly [StorytimeImageSlot, string, string | null | undefined]
+    >,
+  ): Promise<void> {
+    for (const [slot, entityId, imageId] of pictures) {
+      if (!imageId) {
+        continue;
+      }
+
+      try {
+        await this._imageService.withdraw(
+          slot,
+          entityId,
+          imageId,
+          STORYTIME_DELETION_REASONS.STORY,
+        );
+      } catch (error: unknown) {
+        this._logger.error(
+          `[withdrawPictures] Not withdrawn - Slot: ${slot}, EntityId: ${entityId}, ImageId: ${imageId}`,
+          error instanceof Error ? error.stack : String(error),
+        );
+      }
+    }
   }
 
   /**
@@ -874,8 +1055,8 @@ export class StorytimeStoryService {
    */
   private isPubliclyReadable(story: StorytimeStoryEntity): boolean {
     return (
-      PUBLICLY_READABLE_STATUSES.includes(story.status) &&
-      PUBLICLY_READABLE_VISIBILITIES.includes(story.visibility) &&
+      PUBLICLY_READABLE_STATUSES.has(story.status) &&
+      PUBLICLY_READABLE_VISIBILITIES.has(story.visibility) &&
       story.moderationStatus === StorytimeModerationStatus.ACTIVE
     );
   }
@@ -990,8 +1171,6 @@ export class StorytimeStoryService {
    */
   private applyChanges(story: StorytimeStoryEntity, dto: UpdateStoryDto): void {
     const { slug, version, ...changes } = dto;
-    void slug;
-    void version;
 
     Object.assign(story, changes);
   }

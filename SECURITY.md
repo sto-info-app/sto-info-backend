@@ -130,16 +130,37 @@ Both fast-check and ZAP are updated regularly via Dependabot to ensure the lates
 
 ## Known Dependency Advisory Follow-up
 
-Both the full dependency audit (`npm audit`) and the production audit gate (`npm audit --audit-level=high --omit=dev`) currently pass with **zero advisories at any severity** (last verified 2026-10-06).
+Both the production audit gate (`npm audit --audit-level=high --omit=dev`) and the full audit (`npm audit`) report **zero advisories at any severity** (last verified 2026-12-02). The `deepmerge` advisory [GHSA-gcqx-w48m-w2h4](https://github.com/advisories/GHSA-gcqx-w48m-w2h4), which Jest still brings in through `jest-config`, was withdrawn on 2026-11-16; `deepmerge@4.3.1` is unchanged.
 
 The current overrides remediate these upstream dependency advisories:
 
-- `qs` [GHSA-q8mj-m7cp-5q26](https://github.com/advisories/GHSA-q8mj-m7cp-5q26), [GHSA-x5fp-wj9c-mxmx](https://github.com/advisories/GHSA-x5fp-wj9c-mxmx), [GHSA-4mjr-xmp4-gh2g](https://github.com/advisories/GHSA-4mjr-xmp4-gh2g) — `typed-rest-client@2.3.1` (via `@stryker-mutator/core`) exact-pins `qs@6.15.1`; the global override keeps the tree on `6.16.0`, the first release patched against all three.
-- `argparse` [GHSA-hp3w-g68c-fv3c](https://github.com/advisories/GHSA-hp3w-g68c-fv3c) — `sprintf-js` has no patched release at all; its only consumer is `argparse@1` under `js-yaml@3` (via `ts-jest` → `@istanbuljs/load-nyc-config`), and `argparse@2` has no dependencies, so the global override removes `sprintf-js` from the development tree without touching any code path that runs.
+- `glob` [GHSA-3g3m-2fjr-6pw4](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4) and [GHSA-qxr8-q827-836c](https://github.com/advisories/GHSA-qxr8-q827-836c) — `@nestjs-modules/mailer@4.0.0` exact-pins `glob@13.0.6` (production tree), and Jest and `test-exclude` ask for `glob@^13` and `^10`. Only `14.0.6` fixes both, so an override scoped to the vulnerable range (`9.0.0` to `14.0.5`) lifts those copies to `^14.0.6`. Added 2026-11-13; range widened 2026-12-02.
+- `minimatch` [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) and [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4) — ESLint, `typescript-eslint`, `test-exclude` and Stryker ask for `minimatch@^10` (development tree). An override scoped to the vulnerable range (`7.0.0` to `11.0.7`) lifts those copies to `^11.0.9`. Added 2026-11-13; range widened 2026-12-02.
+- `qs` [GHSA-q8mj-m7cp-5q26](https://github.com/advisories/GHSA-q8mj-m7cp-5q26), [GHSA-x5fp-wj9c-mxmx](https://github.com/advisories/GHSA-x5fp-wj9c-mxmx), [GHSA-4mjr-xmp4-gh2g](https://github.com/advisories/GHSA-4mjr-xmp4-gh2g), [GHSA-6pq8-jhm2-2vcw](https://github.com/advisories/GHSA-6pq8-jhm2-2vcw) — `typed-rest-client@2.3.1` (via `@stryker-mutator/core`) exact-pins `qs@6.15.1`; an override scoped to `typed-rest-client` (`^6.17.1` since 2026-11-13) keeps it on a release patched against all four.
+- `ws` [GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr) — the server's copies (under `engine.io` and `socket.io-adapter`) were fixed on 2026-12-02 by updating to `engine.io@6.6.13` and `socket.io-adapter@2.5.9`, which take `ws@^8.23.0`. The test suite's `socket.io-client` → `engine.io-client@6.6.8` still pins `ws@~8.21.0` (development tree), so an override scoped to the vulnerable range (`8.0.0` to `8.22.x`) lifts it to `^8.23.1`. Added 2026-12-02.
 
-As of **2026-10-06**, these are the only two overrides this repository needs. The short-lived `nodemailer` entry (2026-10-04) went with the `@nestjs-modules/mailer@3` upgrade, which also removed the `preview-email` / `mailparser` / `mjml` family from the tree and retired the `postinstall` nested-package patch script; the former `mailparser`, `nanoid`, `js-yaml`, and TypeORM `ioredis` entries were each verified redundant and removed earlier. See `docs/security.md` for the evidence and for the removal criteria on the remaining entries.
+As of **2026-12-02**, these are the only four overrides this repository needs. The nested `multer` entry under `@nestjs/platform-express` went on 2026-11-13, when `@nestjs/platform-express@12.5.0` began pinning the patched `multer@2.5.0` itself. The `argparse` entry went on 2026-10-27; the `sprintf-js` advisory behind it (GHSA-hp3w-g68c-fv3c) was withdrawn on 2026-10-22. See `docs/security.md` for the evidence and for the removal criteria on the remaining entries.
 
-The backend has been on **NestJS 12** since 2026-09-11. TypeScript stays on `^6.0.3`: `@nestjs/cli` cannot drive `typescript@7.0` (it needs the programmatic compiler API, which TypeScript 7.0 does not ship) and `ts-jest` still declares `typescript <7`. See `docs/security.md`.
+The backend has been on **NestJS 12** since 2026-09-11. TypeScript stays on `^6.0.3`: `@nestjs/cli` cannot drive `typescript@7.0` (it needs the programmatic compiler API, which TypeScript 7.0 does not ship), `ts-jest` still declares `typescript <7`, and `typescript-eslint` declares `<6.1.0`. Dependabot ignores TypeScript majors until that changes, and the code already type-checks under TypeScript 7. See `docs/security.md`.
+
+### Runtime and CA trust (2026-10-27)
+
+In October 2026 the private keys of eight eMudhra (emSign) intermediate certificates were confirmed compromised, and Node.js shipped security releases that distrust them and fix TLS hostname-check and Brotli flaws. The backend's response:
+
+- **Node.js `24.22.1`** everywhere: `.nvmrc`, the `package.json` engine range (`>=24.22.1 <25`) and every workflow's `NODE_VERSION`. Render's native Node runtime takes the version from `.nvmrc`, so the next deploy picks it up. Node's TLS client uses its own compiled-in CA list rather than the OS store, so the Node upgrade, not an OS update, is what removes the eMudhra trust.
+- **SonarQube scan action `v8.4.0`** (scanner CLI `8.3.0`), pinned by commit SHA in `lint-test.yml`, in line with Sonar's eMudhra advisory.
+- Dependencies refreshed to their latest minor/patch releases; `npm audit` is clean at every severity.
+
+To confirm a running service no longer trusts the affected chains, both of these must fail with a certificate error from inside it:
+
+```bash
+node -e "fetch('https://dv-g3b-emudhra.we-have-a-problem.com/').then(() => console.log('TRUSTED'), e => console.log('rejected:', e.cause?.code))"
+node -e "fetch('https://dv-g3b-aaa-emudhra.we-have-a-problem.com/').then(() => console.log('TRUSTED'), e => console.log('rejected:', e.cause?.code))"
+```
+
+### Node.js 24.22.3 (2026-11-22)
+
+Node.js 24.22.3, released on 2026-11-10, is a security release fixing nine high-severity TLS and HTTP/2 flaws, among them a remotely reachable TLS server crash (CVE-2026-126051) and TLS resumption or renegotiation changing the SNI (CVE-2026-123872). The backend serves HTTPS and makes outbound TLS calls (AWS, Cloudflare), so it moved to **Node.js `24.22.3`** in `.nvmrc`, the engine range (`>=24.22.3 <25`) and every workflow. Render picks the version up from `.nvmrc` on the next deploy.
 
 ### Non-breaking remediation strategy
 

@@ -96,15 +96,19 @@ export class StorytimeArcMapper {
    * something that does not exist.
    *
    * @param collaborator - The collaboration entity.
+   * @param usernames - The members' usernames, keyed by identifier. A member
+   *   missing from it has closed their account, and comes back unnamed.
    * @returns The collaboration as the team sees it.
    */
   toArcCollaborator(
     collaborator: StorytimeArcCollaboratorEntity,
+    usernames: Map<string, string> = new Map(),
   ): ArcCollaboratorDto {
     return {
       id: collaborator.id,
       arcId: collaborator.arcId,
       userId: collaborator.userId,
+      username: usernames.get(collaborator.userId) ?? null,
       collaborationRole: collaborator.collaborationRole,
       canEditArc: collaborator.canEditArc,
       canManageStories: collaborator.canManageStories,
@@ -120,13 +124,16 @@ export class StorytimeArcMapper {
    * Maps several Arc collaborations.
    *
    * @param collaborators - The collaboration entities.
+   * @param usernames - The members' usernames, keyed by identifier. A member
+   *   missing from it has closed their account, and comes back unnamed.
    * @returns The collaborations.
    */
   toArcCollaboratorList(
     collaborators: StorytimeArcCollaboratorEntity[],
+    usernames: Map<string, string> = new Map(),
   ): ArcCollaboratorDto[] {
     return collaborators.map(collaborator =>
-      this.toArcCollaborator(collaborator),
+      this.toArcCollaborator(collaborator, usernames),
     );
   }
 

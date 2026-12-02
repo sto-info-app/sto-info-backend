@@ -4,25 +4,52 @@ on:
   schedule:
     - cron: '0 0 * * 0' # Run every Sunday at midnight
   workflow_dispatch: # Allow manual trigger
+    inputs:
+      force:
+        description: Ignore the saved incremental results and test every mutant
+        type: boolean
+        default: false
 
 permissions: {}
 
 env:
-  NODE_VERSION: 24.21.0
+  NODE_VERSION: 24.22.3
+  # How many slices the mutate set is cut into. Changing it moves files
+  # between shards and starts every shard's incremental results afresh, so
+  # the next run is a slow one. See "Weekly full run" in
+  # docs/github/QUALITY-AUTOMATION.md before changing it.
+  SHARD_TOTAL: 16
+  # How many chunks each shard runs Stryker in, one after another, each with
+  # its own incremental results. A shard that overruns keeps the chunks it
+  # finished, so the next run gets further instead of starting again: on 27
+  # November 2026 shard 11 overran by ~3 minutes and saved nothing. Changing
+  # it moves files between chunks and starts their results afresh, as
+  # SHARD_TOTAL does.
+  CHUNK_TOTAL: 4
 
 jobs:
-  stryker_full:
-    name: Full Mutation Analysis
-    if: github.actor != 'dependabot[bot]'
+  stryker_shard:
+    name: Full Mutation Analysis (shard ${{ matrix.shard }})
     runs-on: ubuntu-latest
-    # Full analysis instruments ~9k mutants, then the dry run loads that tree
-    # in one Jest process. --concurrency 2 (1 checker + 1 test runner) is what
-    # lets that dry run fit on a 16GB ubuntu-latest runner; it is slower than
-    # the config default of 4, so this budget matches the frontend full job
-    # rather than cancelling a run that would have finished.
-    timeout-minutes: 480
+    # A GitHub-hosted job is stopped at 6 hours whatever this says, and one
+    # job holding the whole mutate set outgrew that: from October 2026 every
+    # weekly run was cancelled at 6 hours (12,364 mutants, 76% done at best),
+    # and the Fleet Community merge doubles the set to ~540 files and ~33,000
+    # mutants. Six shards of ~5,000 mutants overran on 26 November 2026. At
+    # 16, on 27 November, shards still ran from ~340 to ~880 mutants an hour
+    # depending on how slow their covering tests are, so a shard's size does
+    # not predict its time; CHUNK_TOTAL lets a slow shard finish over more
+    # than one run. 358 leaves the Stryker step 345 minutes, with ~3 minutes
+    # of setup before it and the save and upload after, under GitHub's fixed
+    # 360.
+    timeout-minutes: 358
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # 1 to SHARD_TOTAL. A matrix cannot read env, so keep the two in step.
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
 
     steps:
       - name: Checkout Repo
@@ -31,7 +58,7 @@ jobs:
           fetch-depth: 0
 
       - name: Use Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
 
@@ -41,19 +68,105 @@ jobs:
           use-cache: true
           node-version: ${{ env.NODE_VERSION }}
 
-      - name: Run Stryker (Full)
-        # concurrency 2 => 1 TypeScript checker + 1 test runner, so the dry run
-        # does not start two instrumented Jest processes on a 16GB runner.
-        # NODE_OPTIONS raises the parent Stryker process; testRunnerNodeArgs in
-        # stryker.config.mjs raises the child workers to the same 8GB ceiling.
+      # Last run's results for this shard, one file a chunk. Stryker re-tests
+      # only the mutants whose source or covering tests changed since, so a
+      # quiet week is quick. The key changes with SHARD_TOTAL, because the
+      # files in each shard do. A chunk with no file of its own yet is seeded
+      # from the shard's file from before chunks, so CHUNK_TOTAL is not in
+      # the key.
+      - name: Restore incremental results
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: reports/stryker-incremental
+          key: stryker-incremental-v1-${{ env.SHARD_TOTAL }}-${{ matrix.shard }}-${{ github.run_id }}
+          restore-keys: stryker-incremental-v1-${{ env.SHARD_TOTAL }}-${{ matrix.shard }}-
+
+      - name: Run Stryker (shard)
+        id: stryker
+        # Its own budget, under the job's, so the steps below still run and
+        # save and upload whatever there is when a shard overruns. Raised
+        # from 330 on 1 December 2026: shard 10's last chunk stopped at 97%,
+        # about 8 minutes short, on 29 November.
+        timeout-minutes: 345
+        # The script passes --concurrency 2 (1 TypeScript checker + 1 test
+        # runner), so the dry run does not start two instrumented Jest
+        # processes on a 16GB runner. Stryker's child processes inherit
+        # NODE_OPTIONS, so this caps both the parent and the checker; the
+        # test runner's own --max-old-space-size in stryker.config.mjs
+        # (testRunnerNodeArgs) takes precedence and keeps it at 6GB. With all
+        # three at 8GB three shards lost their runner on 26 November 2026, and
+        # with 3 + 3 + 8GB four more did on 27 November: a process uses more
+        # than its heap, so 14GB of heap was still too much for 16GB.
         env:
-          NODE_OPTIONS: --max-old-space-size=8192
-        run: npx stryker run --concurrency 2
+          NODE_OPTIONS: --max-old-space-size=3072
+          FORCE: ${{ inputs.force && '--force' || '' }}
+        run: node scripts/mutation-shards.mjs run ${{ matrix.shard }} "$SHARD_TOTAL" --chunks "$CHUNK_TOTAL" $FORCE
+
+      # Also when the step fails or times out: the chunks that finished have
+      # written their results, and keeping them is what lets a slow shard
+      # finish over more than one run. Not after a cancel, when the step may
+      # not have run at all.
+      - name: Save incremental results
+        if: >-
+          always() && !cancelled() &&
+          (steps.stryker.outcome == 'success' || steps.stryker.outcome == 'failure') &&
+          hashFiles('reports/stryker-incremental/*.json') != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: reports/stryker-incremental
+          key: stryker-incremental-v1-${{ env.SHARD_TOTAL }}-${{ matrix.shard }}-${{ github.run_id }}
+
+      - name: Upload shard report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: stryker-shard-${{ matrix.shard }}
+          path: reports/mutation/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  stryker_merge:
+    name: Full Mutation Analysis
+    needs: stryker_shard
+    # Merge whatever finished, so one shard overrunning still leaves a report
+    # for the rest. The merge fails when a shard's report is missing.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Use Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      # For the merged HTML report, which is built with the same
+      # mutation-testing-elements bundle Stryker's html reporter uses.
+      - name: Load & cache dependencies
+        uses: ./.github/actions/cached-dependencies
+        with:
+          use-cache: true
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Download shard reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: stryker-shard-*
+          path: reports/shards
+
+      - name: Merge shard reports
+        run: node scripts/mutation-shards.mjs merge reports/shards reports/mutation "$SHARD_TOTAL" "$CHUNK_TOTAL"
 
       - name: Upload Mutation Report
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: stryker-full-report
           path: reports/mutation/
           retention-days: 30
+          if-no-files-found: ignore

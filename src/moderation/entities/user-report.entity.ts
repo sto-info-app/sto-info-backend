@@ -12,6 +12,8 @@ import {
   UpdateDateColumn,
 } from 'typeorm';
 
+import { AuditIdentifiersOnly } from 'src/audit/audit-redaction';
+
 import { UserEntity } from '../../user/entities/user.entity';
 import { ReportReason } from '../enums/report-reason.enum';
 import { ReportStatus } from '../enums/report-status.enum';
@@ -28,6 +30,7 @@ import { ReportStatus } from '../enums/report-status.enum';
  * cannot be flooded with duplicates of the same complaint. Resolving a report
  * frees the pair, letting a reporter raise a fresh report about new conduct.
  */
+@AuditIdentifiersOnly()
 @Entity({ name: 'user_report' })
 @Index(['reportedId'])
 @Index(['reporterId'])
@@ -64,6 +67,14 @@ export class UserReportEntity {
   })
   @Column({ type: 'varchar', length: 1000, nullable: true, default: null })
   details: string | null;
+
+  @ApiPropertyOptional({
+    description:
+      'The Captain’s Log entry the report is about, or null (sc-1450).',
+    nullable: true,
+  })
+  @Column({ type: 'uuid', nullable: true, default: null })
+  logEntryId: string | null;
 
   @ApiProperty({
     description: 'Where the report sits in the moderation queue.',

@@ -22,7 +22,7 @@ on:
 permissions: {}
 
 env:
-  NODE_VERSION: 24.21.0
+  NODE_VERSION: 24.22.3
   DEV_API_BASE_URL: 'https://dev-api.startrekonline.info'
   DEV_API_HEALTH_URL: 'https://dev-api.startrekonline.info/health/live'
   DEV_API_VERSION_URL: 'https://dev-api.startrekonline.info/version'
@@ -54,7 +54,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
 
@@ -65,7 +65,10 @@ jobs:
           expected_version=$(node -p "require('./package.json').version")
           echo "Expected repo version: ${expected_version}"
 
-          max_attempts=10
+          # sto-info-backend-dev is on Render's free plan with no build cache,
+          # so a deploy takes 12 to 13 minutes from the push (1 December
+          # 2026). Ten tries gave up after about 9, before it went live.
+          max_attempts=25
           delay=60
 
           for attempt in $(seq 1 $max_attempts); do
@@ -98,7 +101,7 @@ jobs:
             fi
           done
 
-          echo "Error: Timed out waiting for version ${expected_version} to be deployed after 10 minutes."
+          echo "Error: Timed out waiting for version ${expected_version} to be deployed after ${max_attempts} attempts."
           exit 1
 
       - name: Run ZAP baseline scan

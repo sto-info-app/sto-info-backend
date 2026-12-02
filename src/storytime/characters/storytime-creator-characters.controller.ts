@@ -16,6 +16,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
+  ApiAcceptedResponse,
   ApiBadRequestResponse,
   ApiBearerAuth,
   ApiBody,
@@ -35,6 +36,7 @@ import { PermissionsGuard } from 'src/access-control/permissions.guard';
 import { RequiresPermission } from 'src/access-control/requires-permission.decorator';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { UserId } from 'src/auth/user-id.decorator';
+import { AssetScanStatusDto } from 'src/file-assets/dto/asset-scan-status.dto';
 import { FileSizeExceptionFilter } from 'src/shared/filters/file-size-exception.filter';
 
 import { STORYTIME_FEATURE_FLAGS } from '../constants/storytime-feature.constants';
@@ -48,6 +50,11 @@ import {
 import { StorytimeFeatureService } from '../storytime-feature.service';
 import { ChapterAppearanceDto } from './dto/appearance.dto';
 import { ManagedCharacterDto } from './dto/character.dto';
+import {
+  CopiedCharacterDto,
+  CopyableCharacterStoryDto,
+  CopyStorytimeCharacterDto,
+} from './dto/copy-character.dto';
 import { CreateStorytimeCharacterDto } from './dto/create-storytime-character.dto';
 import { ReorderCharactersDto } from './dto/reorder-characters.dto';
 import { SetAppearancesDto } from './dto/set-appearances.dto';
@@ -149,6 +156,67 @@ export class StorytimeCreatorCharactersController {
 
     return this._mapper.toManaged(
       await this._characterService.create(storyId, dto, userId),
+    );
+  }
+
+  /**
+   * Lists the Characters the caller could copy into a Story (sc-1483).
+   *
+   * @param storyId - The Story the copy would join.
+   * @param userId - The caller.
+   * @returns The caller's other Stories, each with its Characters.
+   */
+  @Get('stories/:storyId/characters/copyable')
+  @ApiOperation({
+    summary: 'List the Characters you could copy into one of your Stories',
+  })
+  @ApiOkResponse({ type: [CopyableCharacterStoryDto] })
+  @ApiForbiddenResponse({ description: 'You may not manage this cast.' })
+  async findCopyable(
+    @Param('storyId', ParseUUIDPipe) storyId: string,
+    @UserId() userId: string,
+  ): Promise<CopyableCharacterStoryDto[]> {
+    await this.assertEnabled();
+
+    return this._mapper.toCopyableList(
+      await this._characterService.findCopyable(storyId, userId),
+    );
+  }
+
+  /**
+   * Copies a Character from another Story into this one (sc-1483).
+   *
+   * @param storyId - The Story to copy into.
+   * @param dto - The Character to copy.
+   * @param userId - The caller.
+   * @returns The copy, and the original's portrait to upload again.
+   */
+  @Post('stories/:storyId/characters/copy')
+  @ApiOperation({
+    summary: 'Copy a Character from another of your Stories into this one',
+  })
+  @ApiOkResponse({ type: CopiedCharacterDto })
+  @ApiBadRequestResponse({
+    description:
+      'The Character is already in this Story, or an administrator removed it or its Story.',
+  })
+  @ApiForbiddenResponse({
+    description: 'You may not manage the cast of one of the Stories.',
+  })
+  @ApiNotFoundResponse({ description: 'Character not found.' })
+  async copy(
+    @Param('storyId', ParseUUIDPipe) storyId: string,
+    @Body() dto: CopyStorytimeCharacterDto,
+    @UserId() userId: string,
+  ): Promise<CopiedCharacterDto> {
+    await this.assertEnabled();
+
+    return this._mapper.toCopied(
+      await this._characterService.copyFrom(
+        storyId,
+        dto.sourceCharacterId,
+        userId,
+      ),
     );
   }
 
@@ -274,13 +342,14 @@ export class StorytimeCreatorCharactersController {
    * @param userId - The caller.
    * @param file - The cropped image.
    * @param dto - The alternative text sent alongside it.
-   * @returns The Character, carrying its new portrait.
+   * @returns The upload to ask about, and how far along it is.
    */
   @Post('characters/:characterId/portrait-image')
+  @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({ summary: 'Set the portrait on one of your Characters' })
   @ApiConsumes('multipart/form-data')
   @ApiBody(STORYTIME_IMAGE_UPLOAD_SCHEMA)
-  @ApiOkResponse({ type: ManagedCharacterDto })
+  @ApiAcceptedResponse({ type: AssetScanStatusDto })
   @ApiBadRequestResponse({
     description:
       'No image was supplied, the file is not a PNG, or the crop is smaller than 400 by 600.',
@@ -295,17 +364,15 @@ export class StorytimeCreatorCharactersController {
     @UserId() userId: string,
     @UploadedFile() file: Express.Multer.File | undefined,
     @Body() dto: StorytimeImageUploadDto,
-  ): Promise<ManagedCharacterDto> {
+  ): Promise<AssetScanStatusDto> {
     await this.assertEnabled();
     assertImageSupplied(file);
 
-    return this._mapper.toManaged(
-      await this._characterService.setPortraitImage(
-        characterId,
-        userId,
-        file,
-        dto.altText,
-      ),
+    return this._characterService.setPortraitImage(
+      characterId,
+      userId,
+      file,
+      dto.altText,
     );
   }
 

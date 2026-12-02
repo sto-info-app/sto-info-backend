@@ -9,6 +9,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 
 import { In, Repository } from 'typeorm';
 
+import { NotificationEmailType } from 'src/notification/email/notification-email-type.enum';
+
 import { NotificationSeverity } from '../../notification/enums/notification-severity.enum';
 import { NotificationTarget } from '../../notification/enums/notification-target.enum';
 import { NotificationService } from '../../notification/notification.service';
@@ -200,7 +202,7 @@ export class StorytimeAppealService {
     appeal.status = dto.uphold ? AppealStatus.UPHELD : AppealStatus.REJECTED;
     appeal.reviewedByUserId = actingUserId;
     appeal.reviewedAt = new Date();
-    appeal.reviewNotes = dto.reviewNotes ?? null;
+    appeal.reviewNotes = dto.reviewNotes;
 
     const saved = await this._appealRepository.save(appeal);
 
@@ -213,8 +215,7 @@ export class StorytimeAppealService {
           targetType: appeal.targetType,
           targetId: appeal.targetId,
           reasonCode: null,
-          message:
-            dto.reviewNotes ?? 'Your appeal was upheld and this was restored.',
+          message: dto.reviewNotes,
         },
         actingUserId,
       );
@@ -228,7 +229,7 @@ export class StorytimeAppealService {
         : StorytimeModerationAction.APPEAL_REJECTED,
       actingUserId,
       null,
-      dto.reviewNotes ?? null,
+      dto.reviewNotes,
     );
 
     await this.notifyDecision(saved, dto.uphold);
@@ -274,19 +275,23 @@ export class StorytimeAppealService {
     const kind = this._targetService.describe(appeal.targetType).toLowerCase();
 
     try {
-      await this._notificationService.createNotification({
-        target: NotificationTarget.USER,
-        userId: appeal.appellantUserId,
-        severity: upheld
-          ? NotificationSeverity.INFO
-          : NotificationSeverity.WARNING,
-        title: upheld ? 'Your appeal was upheld' : 'Your appeal was not upheld',
-        body: upheld
-          ? `Your ${kind} has been restored.`
-          : `The removal of your ${kind} stands.${
-              appeal.reviewNotes ? ` ${appeal.reviewNotes}` : ''
-            }`,
-      });
+      await this._notificationService.createNotification(
+        {
+          target: NotificationTarget.USER,
+          userId: appeal.appellantUserId,
+          severity: upheld
+            ? NotificationSeverity.INFO
+            : NotificationSeverity.WARNING,
+          title: upheld
+            ? 'Your appeal was upheld'
+            : 'Your appeal was not upheld',
+          body: upheld
+            ? `Your ${kind} has been restored.`
+            : // A decision always says why (FC-039).
+              `The removal of your ${kind} stands. ${appeal.reviewNotes as string}`,
+        },
+        { email: NotificationEmailType.STORYTIME_APPEAL },
+      );
     } catch (error) {
       this._logger.error(
         `Failed to notify ${appeal.appellantUserId} of an appeal decision`,

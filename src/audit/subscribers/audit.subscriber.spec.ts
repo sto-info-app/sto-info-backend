@@ -9,12 +9,13 @@ import {
 } from 'typeorm';
 
 import { CurrentContextHelper } from 'src/shared/context/current-context.helper';
+import { StorytimeCharacterCopyEntity } from 'src/storytime/characters/entities/storytime-character-copy.entity';
 import { UserRefreshTokenEntity } from 'src/user-refresh-token/entities/user-refresh-token.entity';
 
 import { AUDIT_REDACTED, RedactFromAudit } from '../audit-redaction';
 import { AuditLoginAttemptEntity } from '../entities/audit-login-attempt.entity';
 import { AuditEntity } from '../entities/audit.entity';
-import { AuditSubscriber } from './audit.subscriber';
+import { AuditSubscriber, DERIVED_ROSTER_ENTITIES } from './audit.subscriber';
 
 // Mock class-validator to avoid decorator issues
 jest.mock('class-validator', () => ({
@@ -45,6 +46,9 @@ jest.mock('class-validator', () => ({
   IsJSON: () => () => {},
   IsIP: () => () => {},
   Validate: () => () => {},
+  // Entities now reach custom constraint classes, which call this at module
+  // load rather than at decoration time, so a no-op decorator is not enough.
+  ValidatorConstraint: () => () => {},
 }));
 
 describe('AuditSubscriber', () => {
@@ -136,12 +140,44 @@ describe('AuditSubscriber', () => {
       expect(mockRepository.save).not.toHaveBeenCalled();
     });
 
+    // FC-044: what a replay or an import computes from an export, row by row.
+    it.each(DERIVED_ROSTER_ENTITIES.map(entity => [entity]))(
+      'should not audit a derived roster row (%p)',
+      async entity => {
+        const event: Partial<InsertEvent<any>> = {
+          entity: { id: '1' },
+          metadata: { target: entity, name: String(entity) } as any,
+          manager: mockManager as EntityManager,
+        };
+
+        await subscriber.afterInsert(event as InsertEvent<any>);
+
+        expect(mockRepository.save).not.toHaveBeenCalled();
+      },
+    );
+
     it('should not audit AuditLoginAttemptEntity', async () => {
       const event: Partial<InsertEvent<any>> = {
         entity: { id: '1' },
         metadata: {
           target: AuditLoginAttemptEntity,
           name: 'AuditLoginAttemptEntity',
+        } as any,
+        manager: mockManager as EntityManager,
+      };
+
+      await subscriber.afterInsert(event as InsertEvent<any>);
+
+      expect(mockRepository.save).not.toHaveBeenCalled();
+    });
+
+    // An audit record in its own right: the Security Log's Storytime source.
+    it('should not audit StorytimeCharacterCopyEntity', async () => {
+      const event: Partial<InsertEvent<any>> = {
+        entity: { id: '1' },
+        metadata: {
+          target: StorytimeCharacterCopyEntity,
+          name: 'StorytimeCharacterCopyEntity',
         } as any,
         manager: mockManager as EntityManager,
       };

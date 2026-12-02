@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ForbiddenException,
+  GoneException,
   Injectable,
   Logger,
   NotFoundException,
@@ -13,6 +14,7 @@ import { ArcCapability } from '../collaboration/storytime-arc-capability.enum';
 import { ArcMembershipStatus } from '../enums/arc-membership-status.enum';
 import { StorytimeActivityType } from '../enums/storytime-activity-type.enum';
 import { StorytimeActivityFeedService } from '../social/storytime-activity-feed.service';
+import { StorytimeStoryEntity } from '../stories/entities/storytime-story.entity';
 import { StorytimeStoryService } from '../stories/storytime-story.service';
 import { StorytimeArcStoryEntity } from './entities/storytime-arc-story.entity';
 import { StorytimeArcService } from './storytime-arc.service';
@@ -21,11 +23,27 @@ import { StorytimeArcService } from './storytime-arc.service';
  * Statuses in which a Story is considered part of an Arc for the purpose of
  * refusing a second, overlapping request.
  */
-const LIVE_STATUSES = [
+const LIVE_STATUSES = new Set([
   ArcMembershipStatus.REQUESTED,
   ArcMembershipStatus.INVITED,
   ArcMembershipStatus.APPROVED,
-];
+]);
+
+/**
+ * Picks the Story slug out of a link to a Story, or to anything inside one.
+ *
+ * Matches `/storytime/stories/<slug>` wherever it appears, so a full address,
+ * a bare path and a link to one of the Story's Chapters all name the Story.
+ */
+const STORY_LINK = /\/storytime\/stories\/([a-z0-9-]+)/i;
+
+/** A Story a curator could invite, and whether it is already in the Arc. */
+export interface InvitableStory {
+  /** The Story. */
+  story: StorytimeStoryEntity;
+  /** Whether it is in the Arc already, or waiting on an answer to join. */
+  isInArc: boolean;
+}
 
 /**
  * Getting a Story into an Arc, and out again.
@@ -58,6 +76,79 @@ export class StorytimeArcMembershipService {
     private readonly _storyService: StorytimeStoryService,
     private readonly _feedService: StorytimeActivityFeedService,
   ) {}
+
+  /**
+   * Finds somebody else's Story to invite into an Arc, by its title or link.
+   *
+   * A Story is never found by an identifier, because nobody outside the server
+   * can know one. Only Stories a reader could reach are offered: a curator
+   * cannot discover a draft, nor a private Story, by searching for it.
+   *
+   * @param arcId - The Arc.
+   * @param actingUserId - The caller, who must be able to manage its Stories.
+   * @param search - Part of a title, or a link to the Story.
+   * @returns The matching Stories, each saying whether it is already in the
+   *   Arc or waiting to join.
+   * @throws ForbiddenException when the caller may not manage the Arc's Stories.
+   */
+  async findInvitableStories(
+    arcId: string,
+    actingUserId: string,
+    search: string,
+  ): Promise<InvitableStory[]> {
+    await this._arcService.findEditableOrFail(
+      arcId,
+      actingUserId,
+      ArcCapability.MANAGE_STORIES,
+    );
+
+    const slug = STORY_LINK.exec(search)?.[1]?.toLowerCase();
+    const stories = slug
+      ? await this.findLinkedStory(slug)
+      : await this._storyService.findPublicByTitle(search);
+
+    if (stories.length === 0) {
+      return [];
+    }
+
+    const live = await this._membershipRepository.find({
+      where: {
+        arcId,
+        storyId: In(stories.map(story => story.id)),
+        membershipStatus: In([...LIVE_STATUSES]),
+      },
+      select: { storyId: true },
+    });
+    const inArc = new Set(live.map(membership => membership.storyId));
+
+    return stories.map(story => ({ story, isInArc: inArc.has(story.id) }));
+  }
+
+  /**
+   * Finds the public Story a link points at.
+   *
+   * A slug the Story has since moved on from still works, because a link
+   * copied before a rename is exactly what a curator is likely to paste. A
+   * Story an administrator removed is not offered, however it was reached.
+   *
+   * @param slug - The slug from the link.
+   * @returns The Story, or nothing when no public Story has that slug.
+   */
+  private async findLinkedStory(slug: string): Promise<StorytimeStoryEntity[]> {
+    try {
+      const story =
+        (await this._storyService.findPublicBySlug(slug)) ??
+        (await this._storyService.findPublicByRetiredSlug(slug));
+
+      return story ? [story] : [];
+    } catch (error) {
+      if (error instanceof GoneException) {
+        return [];
+      }
+
+      throw error;
+    }
+  }
 
   /**
    * Lists everything in an Arc, whatever state it is in.
@@ -172,12 +263,20 @@ export class StorytimeArcMembershipService {
       ArcCapability.MANAGE_STORIES,
     );
 
+    const isOwn = await this.owns(storyId, actingUserId);
+
+    // Somebody else's Story is invited only once a reader could reach it,
+    // which is also the only way a curator can have found it.
+    if (!isOwn) {
+      await this.assertPubliclyReadable(storyId);
+    }
+
     return this.start(
       arcId,
       storyId,
       actingUserId,
       ArcMembershipStatus.INVITED,
-      await this.owns(storyId, actingUserId),
+      isOwn,
     );
   }
 
@@ -428,7 +527,7 @@ export class StorytimeArcMembershipService {
       where: { arcId, storyId },
     });
 
-    if (existing && LIVE_STATUSES.includes(existing.membershipStatus)) {
+    if (existing && LIVE_STATUSES.has(existing.membershipStatus)) {
       throw new BadRequestException(
         'That Story is already in this Arc, or waiting on an answer.',
       );
@@ -526,6 +625,24 @@ export class StorytimeArcMembershipService {
       return true;
     } catch {
       return false;
+    }
+  }
+
+  /**
+   * Requires that a Story is one any reader could open.
+   *
+   * @param storyId - The Story.
+   * @throws BadRequestException when it is a draft, private, removed, or not
+   *   there at all. One message for all of them, so the answer cannot be used
+   *   to learn that an unpublished Story exists.
+   */
+  private async assertPubliclyReadable(storyId: string): Promise<void> {
+    const [story] = await this._storyService.findPublicByIds([storyId]);
+
+    if (!story) {
+      throw new BadRequestException(
+        'Only a published Story can be invited. Find it by its title or link.',
+      );
     }
   }
 

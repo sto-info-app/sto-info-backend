@@ -353,6 +353,47 @@ describe('SesWebhookService', () => {
           }),
         );
       });
+
+      it('saves one row per recipient, at most four at a time', async () => {
+        const recipients = Array.from(
+          { length: 6 },
+          (_, index) => `user${index}@example.com`,
+        );
+        let inFlight = 0;
+        let peak = 0;
+
+        repo.save.mockImplementation(async () => {
+          inFlight += 1;
+          peak = Math.max(peak, inFlight);
+          await new Promise(resolve => setImmediate(resolve));
+          inFlight -= 1;
+
+          return savedEntity;
+        });
+
+        await service.processNotification('msg-delivery-002', {
+          ...deliveryNotification,
+          delivery: { ...deliveryNotification.delivery!, recipients },
+        });
+
+        expect(repo.save).toHaveBeenCalledTimes(6);
+        expect(peak).toBe(4);
+        expect(
+          repo.create.mock.calls
+            .map(([data]) => (data as SesEventEntity).emailHashed)
+            .sort(),
+        ).toEqual(
+          recipients.map(recipient => hmac(recipient, testHmacSecret)).sort(),
+        );
+      });
+
+      it('rejects when a recipient row cannot be saved', async () => {
+        repo.save.mockRejectedValueOnce(new Error('database down'));
+
+        await expect(
+          service.processNotification('msg-delivery-003', deliveryNotification),
+        ).rejects.toThrow('database down');
+      });
     });
   });
 
@@ -382,30 +423,20 @@ describe('SesWebhookService', () => {
       expect(https.get).toHaveBeenCalled();
     });
 
-    it('should reject and return early for an invalid protocol', async () => {
-      await service.confirmSubscription('http://sns.amazonaws.com/confirm');
-      expect(https.get).not.toHaveBeenCalled();
-    });
-
-    it('should reject and return early for a malformed URL', async () => {
-      await service.confirmSubscription('not-a-url');
-      expect(https.get).not.toHaveBeenCalled();
-    });
-
-    it('should reject and return early for a non-AWS hostname', async () => {
-      await service.confirmSubscription('https://attacker.com/confirm');
-      expect(https.get).not.toHaveBeenCalled();
-    });
-
-    it('should reject and return early for an AWS hostname without sns label', async () => {
-      await service.confirmSubscription('https://ec2.amazonaws.com/confirm');
-      expect(https.get).not.toHaveBeenCalled();
-    });
-
-    it('should reject and return early for non-standard ports', async () => {
-      await service.confirmSubscription(
+    it.each([
+      ['an invalid protocol', 'http://sns.amazonaws.com/confirm'],
+      ['a malformed URL', 'not-a-url'],
+      ['a non-AWS hostname', 'https://attacker.com/confirm'],
+      [
+        'an AWS hostname without sns label',
+        'https://ec2.amazonaws.com/confirm',
+      ],
+      [
+        'non-standard ports',
         'https://sns.us-east-1.amazonaws.com:8080/confirm',
-      );
+      ],
+    ])('should reject and return early for %s', async (_case, url) => {
+      await service.confirmSubscription(url);
       expect(https.get).not.toHaveBeenCalled();
     });
 

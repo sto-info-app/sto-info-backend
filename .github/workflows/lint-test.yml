@@ -16,7 +16,7 @@ on:
 permissions: {}
 
 env:
-  NODE_VERSION: 24.21.0
+  NODE_VERSION: 24.22.3
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -45,7 +45,7 @@ jobs:
 
   dependabot_note:
     needs: check_changes
-    if: github.actor == 'dependabot[bot]'
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -105,7 +105,7 @@ jobs:
     # Skip version bump PRs
     # ONLY RUN if src_changed is true OR if it's a push (to keep badges updated)
     if: |
-      github.actor != 'dependabot[bot]' &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
       (needs.check_changes.outputs.src_changed == 'true' || github.event_name == 'push') &&
       (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
@@ -122,7 +122,7 @@ jobs:
           fetch-depth: 0
 
       - name: Use Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
 
@@ -176,8 +176,8 @@ jobs:
 
       - name: SonarQube Cloud Scan
         # Skip for Dependabot PRs (no code changes, avoids errors)
-        if: github.actor != 'dependabot[bot]'
-        uses: SonarSource/sonarqube-scan-action@d209202bc7d53ff1cc128f7f907dac145c9d6ae9 # v8.3.0
+        if: github.event.pull_request.user.login != 'dependabot[bot]'
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
@@ -189,7 +189,7 @@ jobs:
             -Dsonar.tests=src
             -Dsonar.test.inclusions=**/*.spec.ts
             -Dsonar.exclusions=**/node_modules/**,**/dist/**,**/coverage/**,**/reports/**,**/*.spec.ts,**/*.test.ts
-            -Dsonar.coverage.exclusions=src/main.ts,src/environments/**,src/database/migrations/**,src/**/index.ts,src/**/index.js,src/app.module.ts,src/**/*.module.ts,src/**/*.dto.ts,src/**/*.entity.ts,src/**/*.model.ts,src/**/*.models.ts,src/**/*.interface.ts,src/**/*.interfaces.ts,src/**/*.enum.ts,src/**/*.constant.ts,src/**/*.constants.ts,src/**/tests/**,src/**/test/**,src/**/__tests__/**,src/views/copy-email-templates-to-dist.js
+            -Dsonar.coverage.exclusions=src/main.ts,src/environments/**,src/database/migrations/**,src/**/index.ts,src/**/index.js,src/app.module.ts,src/**/*.module.ts,src/**/*.dto.ts,src/**/*.entity.ts,src/**/*.model.ts,src/**/*.models.ts,src/**/*.interface.ts,src/**/*.interfaces.ts,src/**/*.enum.ts,src/**/*.constant.ts,src/**/*.constants.ts,src/**/tests/**,src/**/test/**,src/**/__tests__/**
             -Dsonar.issue.ignore.multicriteria=e1,e2
             -Dsonar.issue.ignore.multicriteria.e1.ruleKey=typescript:S1313
             -Dsonar.issue.ignore.multicriteria.e1.resourceKey=**/*.spec.ts,**/*.test.ts,**/__tests__/**,**/test/**,**/tests/**

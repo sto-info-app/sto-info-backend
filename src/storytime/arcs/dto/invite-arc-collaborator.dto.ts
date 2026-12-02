@@ -4,9 +4,9 @@ import { Transform } from 'class-transformer';
 import {
   Equals,
   IsBoolean,
+  IsNotEmpty,
   IsOptional,
   IsString,
-  IsUUID,
   MaxLength,
 } from 'class-validator';
 
@@ -24,9 +24,18 @@ const trim = ({ value }: { value: unknown }) =>
  * handing over the Arc by omission.
  */
 export class InviteArcCollaboratorDto {
-  @ApiProperty({ description: 'The member to invite.' })
-  @IsUUID('4')
-  readonly userId: string;
+  @ApiProperty({
+    description:
+      'The username of the member to invite. The server resolves it, so no ' +
+      'member ever needs to know another member’s identifier.',
+    example: 'captain.picard',
+    maxLength: 50,
+  })
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty({ message: 'Name the member you want to invite.' })
+  @MaxLength(50)
+  readonly username: string;
 
   @ApiPropertyOptional({
     description: 'What the curator calls this collaborator.',
@@ -87,6 +96,13 @@ export class ArcCollaboratorDto {
 
   @ApiProperty({ description: 'The collaborating member.' })
   userId: string;
+
+  @ApiProperty({
+    description:
+      'Their username, or null when they have closed their account since.',
+    nullable: true,
+  })
+  username: string | null;
 
   @ApiProperty({
     description: 'What the curator calls them.',

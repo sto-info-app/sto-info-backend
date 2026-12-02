@@ -1,11 +1,15 @@
-import { NotFoundException } from '@nestjs/common';
+import { Logger, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 
 import { jest } from '@jest/globals';
 import { Repository } from 'typeorm';
 
+import { EmailFrequency } from 'src/user/enums/email-frequency.enum';
+
+import { NotificationEmailType } from './email/notification-email-type.enum';
 import { BannerEntity } from './entities/banner.entity';
+import { NotificationDismissalEntity } from './entities/notification-dismissal.entity';
 import { NotificationReadEntity } from './entities/notification-read.entity';
 import { NotificationEntity } from './entities/notification.entity';
 import { NotificationSeverity } from './enums/notification-severity.enum';
@@ -18,12 +22,7 @@ import { NotificationService } from './notification.service';
  */
 const createQbMock = (overrides: Record<string, unknown> = {}) => {
   const qb: Record<string, jest.Mock> = {};
-  const chain =
-    () =>
-    (...args: unknown[]) => {
-      void args;
-      return qb;
-    };
+  const chain = () => () => qb;
   for (const method of [
     'where',
     'andWhere',
@@ -53,6 +52,7 @@ describe('NotificationService', () => {
   let bannerRepo: jest.Mocked<Repository<BannerEntity>>;
   let notificationRepo: jest.Mocked<Repository<NotificationEntity>>;
   let readRepo: jest.Mocked<Repository<NotificationReadEntity>>;
+  let dismissalRepo: jest.Mocked<Repository<NotificationDismissalEntity>>;
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -84,6 +84,10 @@ describe('NotificationService', () => {
           provide: getRepositoryToken(NotificationReadEntity),
           useValue: { createQueryBuilder: jest.fn(), delete: jest.fn() },
         },
+        {
+          provide: getRepositoryToken(NotificationDismissalEntity),
+          useValue: { createQueryBuilder: jest.fn() },
+        },
       ],
     }).compile();
 
@@ -91,6 +95,7 @@ describe('NotificationService', () => {
     bannerRepo = module.get(getRepositoryToken(BannerEntity));
     notificationRepo = module.get(getRepositoryToken(NotificationEntity));
     readRepo = module.get(getRepositoryToken(NotificationReadEntity));
+    dismissalRepo = module.get(getRepositoryToken(NotificationDismissalEntity));
   });
 
   it('should be defined', () => {
@@ -350,6 +355,83 @@ describe('NotificationService', () => {
     });
   });
 
+  // A deletion hides the notification for this reader alone: the row is a
+  // broadcast's or the admin list's, and the read marker's pattern already
+  // keeps per-reader state off it.
+  describe('dismiss', () => {
+    it('records a dismissal for a notification in the inbox', async () => {
+      notificationRepo.createQueryBuilder.mockReturnValue(
+        createQbMock({ getExists: true }) as never,
+      );
+      const insertQb = createQbMock();
+      dismissalRepo.createQueryBuilder.mockReturnValue(insertQb as never);
+
+      await service.dismiss('user-1', 'n1');
+
+      expect(insertQb.values).toHaveBeenCalledWith({
+        notificationId: 'n1',
+        userId: 'user-1',
+      });
+      expect(insertQb.orIgnore).toHaveBeenCalled();
+      expect(insertQb.execute).toHaveBeenCalled();
+    });
+
+    it('refuses a notification that is not in the inbox', async () => {
+      notificationRepo.createQueryBuilder.mockReturnValue(
+        createQbMock({ getExists: false }) as never,
+      );
+
+      await expect(service.dismiss('user-1', 'n1')).rejects.toThrow(
+        NotFoundException,
+      );
+      expect(dismissalRepo.createQueryBuilder).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('dismissAllRead', () => {
+    it('returns 0 when nothing read is left', async () => {
+      notificationRepo.createQueryBuilder.mockReturnValue(
+        createQbMock({ getMany: [] }) as never,
+      );
+
+      await expect(service.dismissAllRead('user-1')).resolves.toBe(0);
+      expect(dismissalRepo.createQueryBuilder).not.toHaveBeenCalled();
+    });
+
+    it('records a dismissal for every read notification', async () => {
+      const qb = createQbMock({ getMany: [{ id: 'n1' }, { id: 'n2' }] });
+      notificationRepo.createQueryBuilder.mockReturnValue(qb as never);
+      const insertQb = createQbMock();
+      dismissalRepo.createQueryBuilder.mockReturnValue(insertQb as never);
+
+      await expect(service.dismissAllRead('user-1')).resolves.toBe(2);
+      expect(qb.andWhere).toHaveBeenCalledWith('r.id IS NOT NULL');
+      expect(insertQb.values).toHaveBeenCalledWith([
+        { notificationId: 'n1', userId: 'user-1' },
+        { notificationId: 'n2', userId: 'user-1' },
+      ]);
+    });
+  });
+
+  // Every inbox query leaves out what the reader has deleted, so a deleted
+  // notification is neither listed nor counted, read or not.
+  describe('the inbox leaves out deleted notifications', () => {
+    it('joins the reader’s dismissals and keeps only rows without one', async () => {
+      const qb = createQbMock({ getCount: 0 });
+      notificationRepo.createQueryBuilder.mockReturnValue(qb as never);
+
+      await service.getUnreadCount('user-1');
+
+      expect(qb.leftJoin).toHaveBeenCalledWith(
+        NotificationDismissalEntity,
+        'd',
+        'd."notificationId" = n.id AND d."userId" = :userId',
+        { userId: 'user-1' },
+      );
+      expect(qb.andWhere).toHaveBeenCalledWith('d.id IS NULL');
+    });
+  });
+
   describe('markAllRead', () => {
     it('returns 0 when nothing is unread', async () => {
       const qb = createQbMock({ getMany: [] });
@@ -370,6 +452,102 @@ describe('NotificationService', () => {
   });
 
   describe('createNotification', () => {
+    // A notice may also queue its email (sc-1067); queueEmails' own spec
+    // covers who gets one.
+    describe('with its email', () => {
+      let manager: {
+        findOne: jest.Mock<(...args: unknown[]) => Promise<unknown>>;
+        createQueryBuilder: jest.Mock<(...args: unknown[]) => unknown>;
+      };
+      let execute: jest.Mock<(...args: unknown[]) => Promise<unknown>>;
+
+      beforeEach(() => {
+        jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        execute = jest.fn(async () => undefined);
+        const builder = {
+          insert: () => builder,
+          into: () => builder,
+          values: () => builder,
+          execute,
+        };
+
+        manager = {
+          findOne: jest.fn(async () => ({
+            userId: 'user-9',
+            emailNotificationTypes: [NotificationEmailType.FRIEND_REQUEST],
+            emailFrequency: EmailFrequency.INSTANT,
+            displayTimezone: null,
+          })),
+          createQueryBuilder: jest.fn(() => builder),
+        };
+        Object.assign(notificationRepo, { manager });
+        (notificationRepo.create as jest.Mock).mockImplementation(
+          (v: unknown) => v as NotificationEntity,
+        );
+        (notificationRepo.save as jest.Mock).mockImplementation(
+          async (v: unknown) => v as NotificationEntity,
+        );
+      });
+
+      afterEach(() => jest.restoreAllMocks());
+
+      it('queues it for a notice to one person', async () => {
+        await service.createNotification(
+          {
+            target: NotificationTarget.USER,
+            userId: 'user-9',
+            title: 'New friend request',
+            body: 'B',
+          },
+          { email: NotificationEmailType.FRIEND_REQUEST },
+        );
+
+        expect(execute).toHaveBeenCalledTimes(1);
+      });
+
+      it('queues none for a broadcast', async () => {
+        await service.createNotification(
+          { title: 'T', body: 'B' },
+          { email: NotificationEmailType.FRIEND_REQUEST },
+        );
+
+        expect(manager.findOne).not.toHaveBeenCalled();
+      });
+
+      it('queues none without a type', async () => {
+        await service.createNotification({
+          target: NotificationTarget.USER,
+          userId: 'user-9',
+          title: 'T',
+          body: 'B',
+        });
+
+        expect(manager.findOne).not.toHaveBeenCalled();
+      });
+
+      // The in-app notice is what was asked for.
+      it('keeps the notice when its email cannot be queued', async () => {
+        execute.mockRejectedValue(new RangeError('No database'));
+
+        await expect(
+          service.createNotification(
+            {
+              target: NotificationTarget.USER,
+              userId: 'user-9',
+              title: 'T',
+              body: 'B',
+            },
+            { email: NotificationEmailType.FRIEND_REQUEST },
+          ),
+        ).resolves.toEqual(expect.objectContaining({ userId: 'user-9' }));
+        expect(Logger.prototype.warn).toHaveBeenCalledWith(
+          '[createNotification] Email not queued - Type: FRIEND_REQUEST, Reason: RangeError',
+        );
+      });
+    });
+
     it('nulls userId for broadcasts', async () => {
       (notificationRepo.create as jest.Mock).mockImplementation(
         (v: unknown) => v as NotificationEntity,

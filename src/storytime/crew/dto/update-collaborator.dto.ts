@@ -10,5 +10,5 @@ import { InviteCollaboratorDto } from './invite-collaborator.dto';
  * that is an invitation and a revocation rather than an edit.
  */
 export class UpdateCollaboratorDto extends PartialType(
-  OmitType(InviteCollaboratorDto, ['userId'] as const),
+  OmitType(InviteCollaboratorDto, ['username'] as const),
 ) {}

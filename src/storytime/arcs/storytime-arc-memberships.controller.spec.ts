@@ -3,6 +3,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 
 import { STORYTIME_FEATURE_FLAGS } from '../constants/storytime-feature.constants';
 import { ArcMembershipStatus } from '../enums/arc-membership-status.enum';
+import { StorytimeAuthorService } from '../shared/storytime-author.service';
 import { StorytimeStoryEntity } from '../stories/entities/storytime-story.entity';
 import { StorytimeStoryMapper } from '../stories/storytime-story.mapper';
 import { StorytimeStoryService } from '../stories/storytime-story.service';
@@ -92,6 +93,10 @@ describe('StorytimeArcMembershipsController', () => {
         StorytimeArcMapper,
         StorytimeStoryMapper,
         StorytimeArcMembershipPresenter,
+        {
+          provide: StorytimeAuthorService,
+          useValue: { findAuthors: jest.fn() },
+        },
         { provide: StorytimeFeatureService, useValue: featureService },
       ],
     }).compile();

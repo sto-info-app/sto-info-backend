@@ -20,39 +20,105 @@ Current overrides in `package.json`:
 
 ```json
 "overrides": {
-  "argparse": "^2.0.1",
-  "qs": "^6.16.0"
+  "glob@>=9.0.0 <14.0.6": "^14.0.6",
+  "minimatch@>=7.0.0 <11.0.8": "^11.0.9",
+  "typed-rest-client": {
+    "qs": "^6.17.1"
+  },
+  "ws@>=8.0.0 <8.23.0": "^8.23.1"
 }
 ```
 
-As of **2026-10-06**, rechecked after the `@nestjs-modules/mailer@3` / `ejs@7` refresh, these are the only two overrides the backend needs. The `nodemailer` entry added on 2026-10-04 was dropped the same day `mailer@3` removed its reason to exist, and the `mailparser`, `nanoid`, `js-yaml`, and `typeorm.ioredis` entries were verified redundant earlier — see [Recently Removed Overrides](#recently-removed-overrides). Each remaining entry was re-confirmed on 2026-10-06 by removing it, reinstalling, and re-auditing: without it an advisory returns.
+Re-checked on **2026-12-02**, when the `ws` entry was added. Each of the three older entries was confirmed by removing it, resolving the tree again and re-auditing: without `glob` the audit reports 18 moderate, without `minimatch` 18 moderate, and without `qs` 2 moderate. `npm audit --omit=dev` and the full `npm audit` both report nothing at any severity. The `deepmerge` advisory (GHSA-gcqx-w48m-w2h4) the full audit used to report was withdrawn on 2026-11-16, see [SECURITY.md](../SECURITY.md#known-dependency-advisory-follow-up).
 
-#### `argparse`
+The `glob`, `minimatch` and `ws` keys carry a version range, so each applies only to copies inside its advisories and leaves patched copies alone. Once every consumer asks for a fixed release the key matches nothing and can be deleted. The `glob` and `minimatch` keys move a dependency across a major version from what its parent declared, so `npm run lint`, `npm run build`, the full test suite with coverage and `npm run test:fuzz` were run against them on 2026-11-13. Two more advisories published on 2026-12-01 reach past their old upper bounds, so on 2026-12-02 the keys were widened from `<14.0.2` and `<11.0.1` to `<14.0.6` and `<11.0.8`. The forced releases were already patched, so nothing installed changed.
 
-- **Vulnerability**: [GHSA-hp3w-g68c-fv3c](https://github.com/advisories/GHSA-hp3w-g68c-fv3c) — `sprintf-js` denial of service through unbounded precision specifiers. Moderate. **Every published `sprintf-js` release (`<=1.1.3`) is affected**, so there is nothing to pin to; `npm audit fix --force` can only offer a downgrade of `jest` to `25.0.0`.
-- **Root cause**: `ts-jest` → `@jest/transform` → `babel-plugin-istanbul@8.0.0` → `@istanbuljs/load-nyc-config@1.1.0` → `js-yaml@^3.13.1` → `argparse@^1.0.7` → `sprintf-js@1.0.3`. Development tree only; it is the sole `argparse@1` consumer.
-- **Override**: `"argparse": "^2.0.1"` — global. `argparse@2` has no dependencies at all, so this removes `sprintf-js` from the tree. It is safe because `js-yaml@3` only `require`s `argparse` from `bin/js-yaml.js`, its command-line tool, which nothing in this project runs; the library entry that `load-nyc-config` imports (`lib/`) never loads it. Every other `js-yaml` in the tree (`@nestjs/swagger` → `js-yaml@5`) already asks for `argparse@^2`, so nothing else changes.
+#### `glob`
 
-**When it can be removed**: When `@istanbuljs/load-nyc-config` publishes a release on `js-yaml@4` or later (every 4.x/5.x line uses `argparse@2`). Check with:
+- **Vulnerabilities**: [GHSA-3g3m-2fjr-6pw4](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4) — cancelling a glob walk through its `AbortSignal` does not stop it, so the walk keeps traversing the filesystem after a timeout. Moderate. Covers `glob` `9.0.0` to `13.0.6` and `14.0.0` to `14.0.1`. [GHSA-qxr8-q827-836c](https://github.com/advisories/GHSA-qxr8-q827-836c) (published 2026-12-01) — `ignore` patterns skip the brace-expansion limit applied to the main pattern. Moderate. Covers `13.0.5` to `14.0.5`. Together they leave `14.0.6` as the only fixed line.
+- **Root cause**: `@nestjs-modules/mailer@4.0.0` exact-pins `glob@13.0.6`, which puts it in the **production** tree, although the backend never passes the mailer a template directory to glob. In the development tree `test-exclude@7.0.2` (under `babel-plugin-istanbul`) asks for `glob@^10.4.1`, and `@jest/reporters`, `jest-config` and `jest-runtime` `30.5.2` for `glob@^13.0.6`.
+- **Override**: `"glob@>=9.0.0 <14.0.6": "^14.0.6"` — every vulnerable copy resolves to the same `glob@14` that `rimraf` and `@sentry/bundler-plugins` already use.
+
+**When it can be removed**: when the mailer, `test-exclude` and Jest all ask for `glob@14.0.6` or later. Check with:
 
 ```sh
-npm view @istanbuljs/load-nyc-config@latest dependencies.js-yaml
-npm ls sprintf-js
+npm view @nestjs-modules/mailer@latest dependencies.glob
+npm view test-exclude@latest dependencies.glob
+npm view jest-config@latest dependencies.glob
+```
+
+#### `minimatch`
+
+- **Vulnerabilities**: [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) — a crafted pattern multiplies the number of pattern parts `minimatch` builds (denial of service). Moderate. Covers `7.0.0` to `11.0.0`. [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4) (published 2026-12-01) — `minimatch.escape()` output can match more or less than the literal input. Moderate. Covers `7.4.0` to `11.0.7`. Neither fix was backported to the 9.x or 10.x lines.
+- **Root cause**: development tree only. `eslint@10.14.0`, `@eslint/config-array@0.23.5`, `@typescript-eslint/typescript-estree@8.72.2`, `test-exclude@7.0.2` and `@stryker-mutator/core@10.1.1` all ask for `minimatch@^10` (`~10.2.4` for Stryker), and the `glob@10` under `test-exclude` for `minimatch@^9`.
+- **Override**: `"minimatch@>=7.0.0 <11.0.8": "^11.0.9"`, raised from `^11.0.8` on 2026-11-24 to track the current release, and the key widened from `<11.0.1` on 2026-12-02 for the second advisory. `@nestjs/cli@12.0.15` already uses `minimatch@11.0.5` and `glob@14` uses `11.0.8`, so no new major enters the tree.
+
+**When it can be removed**: when `npm ls minimatch` shows nothing between `7.0.0` and `11.0.7` with the entry deleted. Check with:
+
+```sh
+npm view eslint@latest dependencies.minimatch
+npm view @typescript-eslint/typescript-estree@latest dependencies.minimatch
+npm view @stryker-mutator/core@latest dependencies.minimatch
 ```
 
 #### `qs`
 
-- **Vulnerabilities**: [GHSA-q8mj-m7cp-5q26](https://github.com/advisories/GHSA-q8mj-m7cp-5q26) — remotely triggerable DoS (`qs.stringify` crashes on null/undefined entries in comma-format arrays); [GHSA-x5fp-wj9c-mxmx](https://github.com/advisories/GHSA-x5fp-wj9c-mxmx) — array-limit bypass via bracket-key comma parsing; [GHSA-4mjr-xmp4-gh2g](https://github.com/advisories/GHSA-4mjr-xmp4-gh2g) — DoS via attacker-controlled `isBuffer`. Together these cover `qs 2.2.5 - 6.15.3`; `6.16.0` is the first release patched against all three.
-- **Root cause**: `typed-rest-client@2.3.1` (via `@stryker-mutator/core`) pins `qs@6.15.1` exactly.
-- **Override**: `"qs": "^6.16.0"` — global pin; the whole tree dedupes to a single patched `qs` (currently `6.16.0`). A nested `"typed-rest-client": { "qs": ... }` form was tried first but npm did not reify it reliably, so the global form is used.
-- **Raised from `^6.15.2` on 2026-09-03**: the two later advisories extended the vulnerable range up to and including `6.15.3`, which the old caret range still permitted.
+- **Vulnerabilities**: [GHSA-q8mj-m7cp-5q26](https://github.com/advisories/GHSA-q8mj-m7cp-5q26) — remotely triggerable DoS (`qs.stringify` crashes on null/undefined entries in comma-format arrays); [GHSA-x5fp-wj9c-mxmx](https://github.com/advisories/GHSA-x5fp-wj9c-mxmx) — array-limit bypass via bracket-key comma parsing; [GHSA-4mjr-xmp4-gh2g](https://github.com/advisories/GHSA-4mjr-xmp4-gh2g) — DoS via attacker-controlled `isBuffer`; [GHSA-6pq8-jhm2-2vcw](https://github.com/advisories/GHSA-6pq8-jhm2-2vcw) — `qs.stringify` throws on array elements with a non-callable own `toString`. Together these cover `qs` up to and including `6.16.0`; `6.16.1` is the first release patched against all four.
+- **Root cause**: `typed-rest-client@2.3.1` (via `@stryker-mutator/core`) pins `qs@6.15.1` exactly. Development tree only.
+- **Override**: `"typed-rest-client": { "qs": "^6.17.1" }` — scoped to the one consumer that pins a vulnerable version. Every other `qs` in the tree (Express, `body-parser`, `supertest`) resolves to a patched `6.16.1` or later from its own range. The scoped form replaced the global `"qs"` entry on 2026-10-27 and was raised from `^6.17.0` on 2026-11-13 to track the current release; `npm ls qs` shows `typed-rest-client` on `6.17.1`.
+- **Raised from `^6.15.2` on 2026-09-03**: the later advisories extended the vulnerable range past `6.15.3`, which the old caret range still permitted.
 
-**When it can be removed**: When Stryker moves to `typed-rest-client@3`. Re-checked 2026-10-06: `typed-rest-client@3.1.2` already depends on `qs@^6.16.0`, but `@stryker-mutator/core@10.0.0` still pins `typed-rest-client@~2.3.0`, whose newest release (`2.3.1`) keeps the exact `qs@6.15.1` pin. Check with:
+**When it can be removed**: When Stryker moves to `typed-rest-client@3`. Re-checked 2026-12-02: `typed-rest-client` moved to `qs@^6.16.0` in `3.1.1` (`3.1.0` and earlier are still flagged), but `@stryker-mutator/core@10.1.1`, still the newest Stryker, pins `typed-rest-client@~2.3.0`, whose newest release (`2.3.1`) keeps the exact `qs@6.15.1` pin. Check with:
 
 ```sh
 npm view @stryker-mutator/core@latest dependencies.typed-rest-client
 npm view typed-rest-client@2 dependencies.qs
 ```
+
+#### `ws`
+
+- **Vulnerability**: [GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr) (published 2026-12-01) — a flood of pings fills memory with unbounded automatic pong replies (denial of service). High. Covers `ws` `8.0.0` to `8.22.x`; fixed in `8.23.0`.
+- **Production tree, fixed by updating**: `socket.io@4.8.4` reached it through `engine.io@6.6.12` and `socket.io-adapter@2.5.8`, both of which took `ws@~8.21.0`. `engine.io@6.6.13` and `socket.io-adapter@2.5.9` moved to `ws@^8.23.0`, and the lock file was updated to them on 2026-12-02. The production audit gate passes on that update alone, without the override.
+- **Root cause of the override**: development tree only. The test suite's `socket.io-client@4.8.4` → `engine.io-client@6.6.8`, the newest release, still pins `ws@~8.21.0`, and `npm audit fix --force` only offers to downgrade `socket.io-client` to `4.2.0`.
+- **Override**: `"ws@>=8.0.0 <8.23.0": "^8.23.1"`, added 2026-12-02. It lifts that copy to the same `ws@8.23.1` the server uses, so the full `npm audit` is clean too. It moves `engine.io-client` from the `8.21` minor it declares to `8.23`; the full `npm run verify` was run against it on 2026-12-02.
+
+**When it can be removed**: when `engine.io-client` allows `ws@>=8.23.0`. Check with:
+
+```sh
+npm view engine.io-client@latest dependencies.ws
+npm ls ws
+```
+
+#### `@nestjs-modules/mailer@4` and SendGrid removed (2026-10-27)
+
+Amazon SES is now the only email sender. `@sendgrid/mail` and the SendGrid
+fallback are gone, and `MailService` no longer reads the AWS secret:
+`sendEmail` sends through SES and logs a failure instead of throwing, which is
+what a failed send without a SendGrid key already did. Removing
+`@sendgrid/mail` also removed the only production path to `deepmerge`
+(GHSA-gcqx-w48m-w2h4, low, no patched release); see
+[SECURITY.md](../SECURITY.md#known-dependency-advisory-follow-up).
+
+`@nestjs-modules/mailer` moved from `3.0.2` to `4.0.0` in the same change.
+The application only calls `MailerService.sendMail` through nodemailer's SES
+transport, so of v4's breaking changes these apply:
+
+- **Retries are on by default.** A transient SES failure (timeout, dropped
+  connection, 4xx/429/5xx) is retried up to three attempts in total, backing
+  off from 1s, before `sendEmail` logs it. Without SendGrid this is the only
+  recovery a failed send gets.
+- **Errors are typed** (`MailerError` subclasses). `sendEmail` only reads
+  `message`, which is unchanged.
+- **Messages are validated before sending.** A malformed address now fails
+  with `MailerMessageError`; `ValidatorsService` already rejects those
+  first. The `"Name" <address>` and empty-name `"" <address>` forms that
+  `sendEmailViaSES` builds were checked against a real v4 `MailerService`
+  (nodemailer `jsonTransport`) and are accepted.
+- **A plain-text part is added when missing.** Every message already carries
+  `text`, so the MIME structure is unchanged.
+
+The event emitter, preview module and test module changes do not apply: the
+backend has no mailer event listeners and imports neither module.
 
 #### `@nestjs-modules/mailer@3` and `ejs@7` (2026-10-06)
 
@@ -157,27 +223,42 @@ What the cutover did and did not involve:
 - `@nestjs/cli@12` builds with plain `tsc` (it no longer bundles webpack);
   `nest-cli.json` declares no builder, so nothing changed for `npm run build`.
 
-#### TypeScript compatibility gate (re-checked 2026-10-06)
+#### TypeScript compatibility gate (re-checked 2026-11-24)
 
-`typescript@7.0.2` is published, but the backend stays on `^6.0.3`. Two hard
-constraints block it:
+`typescript@7.0.2` is published, but the backend stays on `^6.0.3`. TypeScript
+7 no longer ships the JavaScript compiler API (its package exports only
+`unstable/*` entry points), and three tools that load that API gate on 6.x:
 
-| Blocker              | Declared constraint            | Effect                                                                               |
-| -------------------- | ------------------------------ | ------------------------------------------------------------------------------------ |
-| `ts-jest@29.4.12`    | peer `typescript >=4.3 <7`     | The Jest transform chain excludes TypeScript 7 outright; `ts-jest` has no 30.x line. |
-| `@nestjs/cli@12.0.0` | dependency `typescript ~6.0.2` | Even the newest Nest CLI still installs a TypeScript 6 compiler for itself.          |
+| Blocker                            | Declared constraint            | Effect                                                                               |
+| ---------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------ |
+| `ts-jest@29.4.15`                  | peer `typescript >=4.3 <7`     | The Jest transform chain excludes TypeScript 7 outright; `ts-jest` has no 30.x line. |
+| `@nestjs/cli@12.0.15`              | dependency `typescript ~6.0.2` | Even the newest Nest CLI still installs a TypeScript 6 compiler for itself.          |
+| `@typescript-eslint/parser@8.74.0` | peer `typescript <6.1.0`       | ESLint's TypeScript parser refuses to load ("does not support TS 7.0").              |
 
 The Nest CLI also fails at runtime under TypeScript 7 with
 `The installed TypeScript version (7.0.2) does not expose the programmatic
 compiler API that the Nest CLI requires.`
 
+`.github/dependabot.yml` ignores TypeScript major updates so a Dependabot PR
+(which skips CI) cannot land one by accident.
+
+**Ready for TypeScript 7** (done 2026-10-27): `tsconfig.json` no longer sets
+`baseUrl` or `ignoreDeprecations` (both removed in 7.0); the `src/*` alias is
+an explicit `paths` entry relative to the config file, and the one `config/`
+import that relied on `baseUrl` is now relative. The one TypeScript 7 type
+error, a named import from `@sendgrid/mail` (which declared `export =` beside
+named exports), went when SendGrid was removed on 2026-10-27. With those
+changes `npx -p typescript@7.0.2 tsc -p tsconfig.spec.json --noEmit`
+reports no errors.
+
 **When it can be retried**: when `ts-jest` publishes a release whose peer range
-admits TypeScript 7 (or the project moves off `ts-jest`), and the Nest CLI
-depends on a TypeScript 7 compiler. Check with:
+admits TypeScript 7 (or the project moves off `ts-jest`), the Nest CLI depends
+on a TypeScript 7 compiler, and `typescript-eslint` admits it. Check with:
 
 ```sh
 npm view ts-jest@latest peerDependencies.typescript
 npm view @nestjs/cli@latest dependencies.typescript
+npm view @typescript-eslint/parser@latest peerDependencies.typescript
 ```
 
 #### Unused dependencies removed (2026-09-03)
@@ -283,6 +364,18 @@ Affected files: [src/common/http/request-id.middleware.ts](../src/common/http/re
 and its spec (whose `jest.mock('crypto', ...)` became `jest.mock('node:crypto', ...)`).
 
 #### Recently Removed Overrides
+
+Override removed on **2026-11-13** during the dependency refresh:
+
+| Override                          | Previously forced         | Resolves to without the override | Reason for removal                                                                                                                                                                                                                                                                            |
+| --------------------------------- | ------------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@nestjs/platform-express.multer` | `$multer` (i.e. `^2.5.0`) | `multer@2.5.0`, one copy         | Added 2026-10-27 to hold the `multer` nested under `@nestjs/platform-express` on the application's own version, clear of GHSA-q7qp-rjg7-q26m (`<=2.4.0`). `@nestjs/platform-express@12.5.0` pins `multer@2.5.0` itself, so `npm ls multer` shows the same single copy with the entry deleted. |
+
+Override removed on **2026-10-27**:
+
+| Override   | Previously forced | Resolves to without the override                 | Reason for removal                                                                                                                                                                                                                                                               |
+| ---------- | ----------------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `argparse` | `^2.0.1`          | `argparse@1.0.10` under `js-yaml@3`, as declared | It removed `sprintf-js` from the tree for GHSA-hp3w-g68c-fv3c, which GitHub withdrew on 2026-10-22. `sprintf-js@1.0.3` is installed again (`ts-jest` → `babel-plugin-istanbul` → `@istanbuljs/load-nyc-config` → `js-yaml@3` → `argparse@1`) and `npm audit` does not report it. |
 
 Override removed on **2026-10-06** with the `@nestjs-modules/mailer@3` upgrade:
 
@@ -431,7 +524,10 @@ origin: [
 - CORS allows both localhost and dev subdomain
 - Credentials: `true` (allows cookies/auth headers)
 
-> TODO: Confirm the full list of allowed origins for dev (including any additional hostnames like preview/staging/admin tools).
+**Outside production** (`local`, `e2etest`, `dev` and `staging`), `APP_FRONTEND_URL` is added to
+that list when it names something else. A local checkout serving the site on another port and the
+staging site, `https://tribble.startrekonline.info` (its blueprint sets the variable), are let in
+that way; the chat socket accepts the same origins. Production keeps its fixed list.
 
 ### Production CORS Settings
 
@@ -534,13 +630,71 @@ Always block SVG uploads unless you have a specific need and implement SVG sanit
 
 1. **Frontend Validation**: Check MIME type and size before upload
 2. **Backend Validation**: Multer checks MIME type and size
-3. **Virus scanning**: Uploads are scanned via Cloudmersive before being stored
+3. **Signature check**: the encoding is read out of the bytes, so a file that claims to be a
+   PNG and is not one is refused before it is stored anywhere
+4. **Malware scanning**: the bytes are held in a private bucket and scanned by ClamAV in the
+   file scan worker, and nothing is published until it answers
+
+**What a rejected upload is told.** The word `REJECTED`, and nothing else. Since FC-012 the API
+carries no sentence about a refusal at all: the status endpoint answers with an asset identifier
+and one of five words, and the wording a person reads lives in the frontend, in
+`asset-scan.constants.ts`. The rejection code, the engine and the signature stay on the
+`file_asset` row, where an administrator can reach them.
+
+That is deliberate rather than incidental. Naming what matched tells somebody probing the
+scanner precisely what gets through it, which is information the person who uploaded a holiday
+photograph has no use for. One word covers an infection, an unsupported payload and a scanner
+that would not answer, because to the uploader those are the same event.
+
+**How an upload actually goes, since FC-012.** There is no synchronous scan any more, and no
+Cloudmersive: the call, the client and the key were removed when the last caller moved across.
+A picture is checked against its slot, registered in `file_asset`, written to the private
+quarantine bucket, and scanned by ClamAV in the worker. Only when the verdict is clean does a
+separate publication job push it to Cloudflare Images, mark the asset `AVAILABLE` and point the
+owning record at it — in that order, so no reference ever names bytes the registry has not
+published.
+
+Two consequences are worth stating here rather than in the registry's own document.
+**There is no route to a bucket that goes round the registry**, which is what makes the gate
+unconditional rather than a rule each caller remembers.
+**A refused upload changes nothing**: the record keeps the picture it had, and the person is
+told the file was not accepted and nothing more.
+
+See [File assets](file-assets.md) for the registry, the inventory of every delivery path, what
+withdrawing an object costs on each one, and
+[ADR-0021](../../../Plans/Fleets/ADR/0021-asynchronous-publication-and-placements.md) for why
+publication is a queue rather than a step in the verdict.
 
 **Magic Bytes Validation:**
 
 Consider checking file magic bytes (file signature) to verify file type independently of MIME type and extension (prevents type spoofing).
 
 > TODO: Decide whether to implement magic-bytes validation (and document the chosen approach/library if implemented).
+
+### Roster CSV uploads are a different boundary
+
+Everything above is about images. A roster CSV upload
+(`POST /fleet-communities/:communityId/fleets/:fleetId/roster-imports`) follows different rules,
+and the differences are deliberate:
+
+- **No MIME filter.** A CSV has no magic number, and a browser sends `text/csv`,
+  `application/vnd.ms-excel` or `application/octet-stream` for the same file depending on the
+  operating system's file association. Filtering on it would refuse real uploads while stopping
+  nothing, since the header is supplied by whoever is uploading. What the bytes are is decided by
+  parsing them.
+- **A 2 MiB ceiling**, not 10 MB, along with caps on rows, line length, field length, quotes per
+  line and the work one row's parse may cost.
+- **Memory storage is load-bearing**, not a performance choice. Multer's disk storage would write
+  the received bytes to a temporary file before any of this application's code had seen them, and
+  those bytes may contain private officer notes.
+- **The received bytes are overwritten** once parsed, on the failure path as well as the success
+  one.
+- **A refused upload leaves nothing**: no sample in the response, the log, a dead-letter payload
+  or Sentry. The caller gets a structural code and a line number, both produced by this
+  application rather than read out of the file.
+
+See [Roster imports](roster-imports.md) for the grammar, the limits and how the absence of officer
+data is tested.
 
 ### MIME Type Constants
 
@@ -641,7 +795,9 @@ Document current token expiry (e.g., 1 hour, 24 hours).
 - Standard window length is 15 minutes
 - GET/HEAD (read): 1500 per window (only failed requests are counted)
 - POST/PUT/PATCH/DELETE (write): 200 per window
-- Rate limit state is stored in **Redis** to ensure scalability and prevent memory leaks.
+- Rate limit state is stored in **Redis** to ensure scalability and prevent memory leaks. While Redis
+  cannot answer, each instance counts in its own memory, so limits still apply (FC-042; see
+  [Rate Limiting](backend.md#when-redis-cannot-answer-fc-042)).
 - Each rate limiting category (Read, Write, Auth, Expensive) uses a dedicated RedisStore instance with its own key prefix (e.g., `rl:read:`, `rl:auth:`).
 
 **Purpose:**
@@ -673,10 +829,16 @@ Document current token expiry (e.g., 1 hour, 24 hours).
 
 ## Proxy, client IP, and IPv6
 
-- The backend runs behind Cloudflare; `req.ip` will reflect Cloudflare unless proxy trust is configured
-- The backend sets Express `trust proxy` to `TRUST_PROXY_HOPS` when not running in `local` or `e2etest`
-- Client IP is derived in this order: `CF-Connecting-IP`, first `X-Forwarded-For`, then `req.ip`
+- The backend serves only what comes through Cloudflare (FC-044): a request must carry the origin
+  secret Cloudflare adds in `X-Origin-Verify`, or it is refused `403`, `/health/` aside. Chat's
+  socket too. Outside `local` and `e2etest` the backend does not start without the
+  secret
+- Only on such a request is `CF-Connecting-IP` believed; no other header the caller wrote is. A
+  request Cloudflare named no address for is keyed on its connection's own peer
+- That one address (`req.clientIp`) keys every rate limit and fills the login, audit and site
+  admin logs, so none of them can be steered by a forged header
 - IPv6-mapped IPv4 values like `::ffff:192.0.2.1` are normalised to IPv4
+- See [Infrastructure: origin proxy trust](infrastructure.md#origin-proxy-trust)
 
 ## Compliance & OpenSSF Best Practices
 
@@ -717,12 +879,13 @@ The project adheres to the following cryptographic standards:
 
 ### Audit tables
 
-| Table                  | PII stored                                  | Retention                                                                                                                                                              |
-| ---------------------- | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `_audit`               | `ipAddress` (nullable), `userId`            | `ipAddress` nulled after `AUDIT_IP_NUKE_THRESHOLD_DAYS`; records deleted after `AUDIT_DATA_NUKE_THRESHOLD_DAYS`                                                        |
-| `_audit_login_attempt` | `email` (nullable), `ipAddress` (nullable)  | Same as above                                                                                                                                                          |
-| `_audit_ses_event`     | `emailHashed` (HMAC-SHA256 — not plaintext) | Non-suppressing records deleted after `SES_AUDIT_RETENTION_DAYS` (180 days); suppression records deleted after `SES_SUPPRESSION_RETENTION_DAYS` (2557 days / ~7 years) |
-| `contact_request`      | `emailMasked` (nullable)                    | Email nulled after `CONTACT_REQUEST_EMAIL_MASK_RETENTION_DAYS`; records deleted after `CONTACT_REQUEST_RECORD_RETENTION_DAYS`                                          |
+| Table                  | PII stored                                   | Retention                                                                                                                                                              |
+| ---------------------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `_audit`               | `ipAddress` (nullable), `userId`             | `ipAddress` nulled after `AUDIT_IP_NUKE_THRESHOLD_DAYS`; records deleted after `AUDIT_DATA_NUKE_THRESHOLD_DAYS`                                                        |
+| `_audit_login_attempt` | `email` (nullable), `ipAddress` (nullable)   | Same as above                                                                                                                                                          |
+| `site_admin_action`    | `ipAddress` (nullable), the actor and target | Same as above (FC-039); see [Admin audit](admin-audit.md)                                                                                                              |
+| `_audit_ses_event`     | `emailHashed` (HMAC-SHA256 — not plaintext)  | Non-suppressing records deleted after `SES_AUDIT_RETENTION_DAYS` (180 days); suppression records deleted after `SES_SUPPRESSION_RETENTION_DAYS` (2557 days / ~7 years) |
+| `contact_request`      | `emailMasked` (nullable)                     | Email nulled after `CONTACT_REQUEST_EMAIL_MASK_RETENTION_DAYS`; records deleted after `CONTACT_REQUEST_RECORD_RETENTION_DAYS`                                          |
 
 - A daily cron job (UTC, 03:26 and 00:00) runs all retention cleanup jobs in sequence.
 - A failed individual job is logged and swallowed so the others continue.
@@ -785,6 +948,12 @@ value from one of our own enumerations. There is no parameter that could carry
 what somebody wrote, so no later edit can start logging it by accident. The
 reason a value was refused is deliberately not recorded either — validation
 messages name the rule, and one of them could one day name the value.
+
+Fleet content goes further (FC-038). Chat, roster, news and form-content
+entities are marked `@AuditIdentifiersOnly()`, so the audit trail keeps their
+`id` and every `…Id` and nothing a person wrote; Sentry and LogRocket never see
+a request's body, and replays mask every text and input. See
+[Privacy: erasure, departures and telemetry](privacy-erasure.md#telemetry).
 
 The same rule holds in the audit trail. Value fragments and picture
 descriptions are marked `@RedactFromAudit()`, so they are not copied into a
@@ -860,6 +1029,35 @@ it the feature with the widest input surface on the site.
 
 Retention, hard-deletion order and the Cloudflare deletion queue are described
 in `docs/custom-tracking.md`.
+
+## What travels to the file scan worker
+
+The worker is a separate application with its own credentials, and the only things that cross
+between them are two queue messages. What a scan request carries is fixed by
+[ADR-0006](../../../Plans/Fleets/ADR/0006-worker-job-transport-and-ownership.md) and is worth
+reading as a list of absences:
+
+| Carried                                 | Not carried                             |
+| --------------------------------------- | --------------------------------------- |
+| The asset's identifier                  | Any URL                                 |
+| The object key the registry built       | Any bucket or endpoint name             |
+| The object version and the SHA-256      | Any credential                          |
+| The policy version, a campaign, a trace | The original filename                   |
+|                                         | Any row, field or byte of a user's file |
+
+The worker resolves where to read from out of its own configuration, so there is no code path in
+which a message can influence where a request goes. That is why there is no SSRF surface to defend
+here rather than a defence against one.
+
+**The queue is a sink, and the officer-canary sweep treats it as one.** FC-009's
+`officer-canary-sinks.spec.ts` drives the whole roster ingress and asserts the canary reaches none
+of seven places; FC-010 added the queue message as the sixth, using the real producer rather than a
+stand-in so that what is swept is the message that would actually be sent.
+
+A verdict coming back is untrusted input. It is parsed against the contract before a single field
+is read, and then rechecked against the registry: a verdict whose object key, version or expected
+hash no longer match the row is discarded, because the asset was replaced while the scanner was
+working.
 
 ## API Key Management
 

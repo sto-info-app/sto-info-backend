@@ -95,6 +95,20 @@ describe('StorytimeCrewMapper', () => {
       expect(mapper.toCollaboratorList([collaborator])).toHaveLength(1);
     });
 
+    // So the team sees a name rather than an identifier (sc-1526).
+    it('names the member by username', () => {
+      const [dto] = mapper.toCollaboratorList(
+        [collaborator],
+        new Map([['user-1', 'captain.picard']]),
+      );
+
+      expect(dto.username).toBe('captain.picard');
+    });
+
+    it('names nobody when no username is known', () => {
+      expect(mapper.toCollaborator(collaborator).username).toBeNull();
+    });
+
     it('maps an empty list', () => {
       expect(mapper.toCollaboratorList([])).toEqual([]);
     });
