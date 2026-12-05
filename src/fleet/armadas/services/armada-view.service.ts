@@ -3,6 +3,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 
 import { DataSource, In, IsNull } from 'typeorm';
 
+import { emblemUrlsOf } from 'src/shared/constants/image.constants';
 import { GeneralFactionEntity } from 'src/sto/character/entities/general-faction.entity';
 import { PlatformEntity } from 'src/sto/platform/entities/platform.entity';
 
@@ -677,7 +678,9 @@ export class ArmadaViewService {
   }
 
   /**
-   * Builds a namer for some Fleets, hiding those the reader may not see.
+   * Builds a namer for some Fleets, hiding those the reader may not see. A
+   * Fleet it names carries its emblem too, which the API signs on the way
+   * out.
    *
    * @param fleetIds - The Fleets, repeats allowed.
    * @param userId - The reader, or null when signed out.
@@ -719,6 +722,10 @@ export class ArmadaViewService {
         name: shown ? fleet.exactGameName : null,
         slug: shown ? fleet.slug : null,
         platformSegment: toPlatformSegment(fleet?.platform?.name ?? ''),
+        // The emblem goes with the name: a Fleet the reader may not see is
+        // drawn without either, so its emblem cannot give it away (sc-1548).
+        emblemImageAlt: shown ? fleet.emblemImageAlt : null,
+        emblemImageUrls: shown ? emblemUrlsOf(fleet.emblemImageId) : null,
       };
     };
   }
