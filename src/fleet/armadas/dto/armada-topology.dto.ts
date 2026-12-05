@@ -16,6 +16,8 @@ import {
   ValidateNested,
 } from 'class-validator';
 
+import { EmblemImageUrls } from 'src/shared/constants/image.constants';
+
 import { ArmadaPosition } from '../../enums/armada-position.enum';
 import { ArmadaActionKind } from '../enums/armada-action-kind.enum';
 import { ArmadaJoinRequestStatus } from '../enums/armada-join-request-status.enum';
@@ -54,6 +56,24 @@ export class ArmadaFleetRefDto {
 
   @ApiProperty({ description: 'Its platform, as a URL segment.' })
   platformSegment: string;
+
+  @ApiPropertyOptional({
+    description:
+      'What its emblem shows, or null when it has none or is hidden ' +
+      '(sc-1548).',
+    nullable: true,
+  })
+  emblemImageAlt: string | null;
+
+  @ApiPropertyOptional({
+    description:
+      'Its emblem’s signed addresses, by variant (square100, square300), ' +
+      'or null when it has none or is hidden, so a hidden Fleet’s emblem ' +
+      'never leaves the API (sc-1548).',
+    nullable: true,
+    type: Object,
+  })
+  emblemImageUrls: EmblemImageUrls | null;
 }
 
 /** An Armada, as a Fleet's pages name it. */
