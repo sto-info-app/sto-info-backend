@@ -1,3 +1,4 @@
+import { emblemUrlsOf } from 'src/shared/constants/image.constants';
 import { GeneralFactionEntity } from 'src/sto/character/entities/general-faction.entity';
 import { PlatformEntity } from 'src/sto/platform/entities/platform.entity';
 import { UserProfileEntity } from 'src/user/entities/user-profile.entity';
@@ -131,6 +132,11 @@ describe('ArmadaViewService', () => {
           allegianceFactionId: 'federation',
           status: FleetScopeStatus.ACTIVE,
           deletedAt: null,
+          // Two carry an emblem, so a hidden one can be shown to drop it.
+          emblemImageId: ['a', 'b2'].includes(id) ? `emblem-${id}` : null,
+          emblemImageAlt: ['a', 'b2'].includes(id)
+            ? `Emblem of Fleet ${id}`
+            : null,
         })),
       )
       .seed(UserProfileEntity, [
@@ -182,6 +188,8 @@ describe('ArmadaViewService', () => {
             name: 'Fleet a',
             slug: 'a',
             platformSegment: 'windows',
+            emblemImageAlt: 'Emblem of Fleet a',
+            emblemImageUrls: emblemUrlsOf('emblem-a'),
           },
           position: ALPHA,
           since: SINCE,
@@ -206,7 +214,7 @@ describe('ArmadaViewService', () => {
       });
     });
 
-    it('keeps a hidden Fleet’s place, without its name', async () => {
+    it('keeps a hidden Fleet’s place, without its name or emblem', async () => {
       hidden.add('b2');
 
       const view = await service.view(armada, null);
@@ -216,6 +224,23 @@ describe('ArmadaViewService', () => {
         name: null,
         slug: null,
         platformSegment: 'windows',
+        emblemImageAlt: null,
+        emblemImageUrls: null,
+      });
+    });
+
+    it('carries each visible Fleet’s emblem, and none where it has none', async () => {
+      const view = await service.view(armada, null);
+
+      expect(view.structure.betas[1].fleet).toMatchObject({
+        id: 'b2',
+        emblemImageAlt: 'Emblem of Fleet b2',
+        emblemImageUrls: emblemUrlsOf('emblem-b2'),
+      });
+      expect(view.structure.betas[0].fleet).toMatchObject({
+        id: 'b1',
+        emblemImageAlt: null,
+        emblemImageUrls: null,
       });
     });
 
@@ -672,6 +697,11 @@ describe('ArmadaViewService', () => {
         'f-loose',
         'g1',
       ]);
+      // The Fleets in no Armada carry their emblems too (sc-1548).
+      expect(structure.standaloneFleets[0]).toMatchObject({
+        emblemImageAlt: 'Emblem of Fleet b2',
+        emblemImageUrls: emblemUrlsOf('emblem-b2'),
+      });
     });
   });
 
@@ -696,6 +726,8 @@ describe('ArmadaViewService', () => {
       name: null,
       slug: null,
       platformSegment: '',
+      emblemImageAlt: null,
+      emblemImageUrls: null,
     });
   });
 });
