@@ -21,7 +21,7 @@ Current overrides in `package.json`:
 ```json
 "overrides": {
   "glob@>=9.0.0 <14.0.6": "^14.0.6",
-  "minimatch@>=7.0.0 <11.0.8": "^11.0.9",
+  "minimatch@>=7.0.0 <11.0.10": "^11.0.10",
   "typed-rest-client": {
     "qs": "^6.17.1"
   },
@@ -29,13 +29,13 @@ Current overrides in `package.json`:
 }
 ```
 
-Re-checked on **2026-12-02**, when the `ws` entry was added. Each of the three older entries was confirmed by removing it, resolving the tree again and re-auditing: without `glob` the audit reports 18 moderate, without `minimatch` 18 moderate, and without `qs` 2 moderate. `npm audit --omit=dev` and the full `npm audit` both report nothing at any severity. The `deepmerge` advisory (GHSA-gcqx-w48m-w2h4) the full audit used to report was withdrawn on 2026-11-16, see [SECURITY.md](../SECURITY.md#known-dependency-advisory-follow-up).
+Re-checked on **2026-12-09**, when the `minimatch` entry was raised for a third advisory. Each of the four entries was confirmed by removing it, resolving the tree again and re-auditing: without `glob` the audit reports GHSA-3g3m-2fjr-6pw4, GHSA-qxr8-q827-836c and GHSA-c6wh-w8c3-cv3g, without `minimatch` GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4 and GHSA-3924-r96c-gp9w, without `qs` its four advisories, and without `ws` GHSA-37g9-w4hg-h9qr. `npm audit --omit=dev` and the full `npm audit` both report nothing at any severity. The `deepmerge` advisory (GHSA-gcqx-w48m-w2h4) the full audit used to report was withdrawn on 2026-11-16, see [SECURITY.md](../SECURITY.md#known-dependency-advisory-follow-up).
 
-The `glob`, `minimatch` and `ws` keys carry a version range, so each applies only to copies inside its advisories and leaves patched copies alone. Once every consumer asks for a fixed release the key matches nothing and can be deleted. The `glob` and `minimatch` keys move a dependency across a major version from what its parent declared, so `npm run lint`, `npm run build`, the full test suite with coverage and `npm run test:fuzz` were run against them on 2026-11-13. Two more advisories published on 2026-12-01 reach past their old upper bounds, so on 2026-12-02 the keys were widened from `<14.0.2` and `<11.0.1` to `<14.0.6` and `<11.0.8`. The forced releases were already patched, so nothing installed changed.
+The `glob`, `minimatch` and `ws` keys carry a version range, so each applies only to copies inside its advisories and leaves patched copies alone. Once every consumer asks for a fixed release the key matches nothing and can be deleted. The `glob` and `minimatch` keys move a dependency across a major version from what its parent declared, so `npm run lint`, `npm run build`, the full test suite with coverage and `npm run test:fuzz` were run against them on 2026-11-13. Two more advisories published on 2026-12-01 reach past their old upper bounds, so on 2026-12-02 the keys were widened from `<14.0.2` and `<11.0.1` to `<14.0.6` and `<11.0.8`. The forced releases were already patched, so nothing installed changed. On 2026-12-09 the `minimatch` key was widened again, from `<11.0.8` to `<11.0.10`, and its floor raised to `^11.0.10`, for GHSA-3924-r96c-gp9w. This time the installed tree did change: `@nestjs/cli` exact-pins `minimatch@11.0.9`, which sat inside the new advisory, and every copy now resolves to `11.0.12`.
 
 #### `glob`
 
-- **Vulnerabilities**: [GHSA-3g3m-2fjr-6pw4](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4) — cancelling a glob walk through its `AbortSignal` does not stop it, so the walk keeps traversing the filesystem after a timeout. Moderate. Covers `glob` `9.0.0` to `13.0.6` and `14.0.0` to `14.0.1`. [GHSA-qxr8-q827-836c](https://github.com/advisories/GHSA-qxr8-q827-836c) (published 2026-12-01) — `ignore` patterns skip the brace-expansion limit applied to the main pattern. Moderate. Covers `13.0.5` to `14.0.5`. Together they leave `14.0.6` as the only fixed line.
+- **Vulnerabilities**: [GHSA-3g3m-2fjr-6pw4](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4) — cancelling a glob walk through its `AbortSignal` does not stop it, so the walk keeps traversing the filesystem after a timeout. Moderate. Covers `glob` `9.0.0` to `13.0.6` and `14.0.0` to `14.0.1`. [GHSA-qxr8-q827-836c](https://github.com/advisories/GHSA-qxr8-q827-836c) (published 2026-12-01) — `ignore` patterns skip the brace-expansion limit applied to the main pattern. Moderate. Covers `13.0.5` to `14.0.5`. [GHSA-c6wh-w8c3-cv3g](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g) (published 2026-12-04) — an absolute `ignore` pattern is silently skipped when the `root` or `cwd` path contains braces. Moderate. Covers every release up to `14.0.5`. Together they leave `14.0.6` as the only fixed line.
 - **Root cause**: `@nestjs-modules/mailer@4.0.0` exact-pins `glob@13.0.6`, which puts it in the **production** tree, although the backend never passes the mailer a template directory to glob. In the development tree `test-exclude@7.0.2` (under `babel-plugin-istanbul`) asks for `glob@^10.4.1`, and `@jest/reporters`, `jest-config` and `jest-runtime` `30.5.2` for `glob@^13.0.6`.
 - **Override**: `"glob@>=9.0.0 <14.0.6": "^14.0.6"` — every vulnerable copy resolves to the same `glob@14` that `rimraf` and `@sentry/bundler-plugins` already use.
 
@@ -49,13 +49,14 @@ npm view jest-config@latest dependencies.glob
 
 #### `minimatch`
 
-- **Vulnerabilities**: [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) — a crafted pattern multiplies the number of pattern parts `minimatch` builds (denial of service). Moderate. Covers `7.0.0` to `11.0.0`. [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4) (published 2026-12-01) — `minimatch.escape()` output can match more or less than the literal input. Moderate. Covers `7.4.0` to `11.0.7`. Neither fix was backported to the 9.x or 10.x lines.
-- **Root cause**: development tree only. `eslint@10.14.0`, `@eslint/config-array@0.23.5`, `@typescript-eslint/typescript-estree@8.72.2`, `test-exclude@7.0.2` and `@stryker-mutator/core@10.1.1` all ask for `minimatch@^10` (`~10.2.4` for Stryker), and the `glob@10` under `test-exclude` for `minimatch@^9`.
-- **Override**: `"minimatch@>=7.0.0 <11.0.8": "^11.0.9"`, raised from `^11.0.8` on 2026-11-24 to track the current release, and the key widened from `<11.0.1` on 2026-12-02 for the second advisory. `@nestjs/cli@12.0.15` already uses `minimatch@11.0.5` and `glob@14` uses `11.0.8`, so no new major enters the tree.
+- **Vulnerabilities**: [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) — a crafted pattern multiplies the number of pattern parts `minimatch` builds (denial of service). Moderate. Covers `7.0.0` to `11.0.0`. [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4) (published 2026-12-01) — `minimatch.escape()` output can match more or less than the literal input. Moderate. Covers `7.4.0` to `11.0.7`. [GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w) (published 2026-12-04) — a pattern such as `__proto__` bypasses the cache-key weighting in `minimatch`'s shared matcher cache. Low. Covers `11.0.6` to `11.0.9`, fixed in `11.0.10`. None of the fixes was backported to the 9.x or 10.x lines.
+- **Root cause**: `@nestjs/cli@12.0.15` exact-pins `minimatch@11.0.9`, inside GHSA-3924-r96c-gp9w. The production `glob@14.0.6` (under `@nestjs-modules/mailer`) shared that top-level copy, so GitHub raised the 2026-12-04 alert against the production tree. In the development tree `eslint@10.14.0`, `@eslint/config-array@0.23.5`, `@typescript-eslint/typescript-estree@8.72.2`, `test-exclude@7.0.2` and `@stryker-mutator/core@10.1.1` all ask for `minimatch@^10` (`~10.2.4` for Stryker), and the `glob@10` under `test-exclude` for `minimatch@^9`.
+- **Override**: `"minimatch@>=7.0.0 <11.0.10": "^11.0.10"`. Raised from `^11.0.8` to `^11.0.9` on 2026-11-24 to track the current release; the key widened from `<11.0.1` to `<11.0.8` on 2026-12-02 for the second advisory, and to `<11.0.10` with a `^11.0.10` floor on 2026-12-09 for the third. `glob@14.0.6` asks for `minimatch@^11.0.5`, so no new major enters the tree; every copy resolves to `11.0.12`.
 
-**When it can be removed**: when `npm ls minimatch` shows nothing between `7.0.0` and `11.0.7` with the entry deleted. Check with:
+**When it can be removed**: when `npm ls minimatch` shows nothing between `7.0.0` and `11.0.9` with the entry deleted. Check with:
 
 ```sh
+npm view @nestjs/cli@latest dependencies.minimatch
 npm view eslint@latest dependencies.minimatch
 npm view @typescript-eslint/typescript-estree@latest dependencies.minimatch
 npm view @stryker-mutator/core@latest dependencies.minimatch
