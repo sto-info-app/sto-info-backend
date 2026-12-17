@@ -130,7 +130,7 @@ Both fast-check and ZAP are updated regularly via Dependabot to ensure the lates
 
 ## Known Dependency Advisory Follow-up
 
-Both the production audit gate (`npm audit --audit-level=high --omit=dev`) and the full audit (`npm audit`) report **zero advisories at any severity** (last verified 2026-12-09). The `deepmerge` advisory [GHSA-gcqx-w48m-w2h4](https://github.com/advisories/GHSA-gcqx-w48m-w2h4), which Jest still brings in through `jest-config`, was withdrawn on 2026-11-16; `deepmerge@4.3.1` is unchanged.
+Both the production audit gate (`npm audit --audit-level=high --omit=dev`) and the full audit (`npm audit`) report **zero advisories at any severity** (last verified 2026-12-17). On 2026-12-17 the `semver@6` copies that Jest and Istanbul bring in moved from `6.3.1` to `6.3.2` for [GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6) (moderate, development tree). Their parents already allowed the fixed release, so `npm audit fix` resolved it without an override. The `deepmerge` advisory [GHSA-gcqx-w48m-w2h4](https://github.com/advisories/GHSA-gcqx-w48m-w2h4), which Jest still brings in through `jest-config`, was withdrawn on 2026-11-16; `deepmerge@4.3.1` is unchanged.
 
 The current overrides remediate these upstream dependency advisories:
 
