@@ -20,6 +20,7 @@ Current overrides in `package.json`:
 
 ```json
 "overrides": {
+  "domutils@<4.1.0": "^4.1.2",
   "glob@>=9.0.0 <14.0.6": "^14.0.6",
   "minimatch@>=7.0.0 <11.0.10": "^11.0.10",
   "typed-rest-client": {
@@ -29,7 +30,9 @@ Current overrides in `package.json`:
 }
 ```
 
-Re-checked on **2026-12-09**, when the `minimatch` entry was raised for a third advisory. Each of the four entries was confirmed by removing it, resolving the tree again and re-auditing: without `glob` the audit reports GHSA-3g3m-2fjr-6pw4, GHSA-qxr8-q827-836c and GHSA-c6wh-w8c3-cv3g, without `minimatch` GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4 and GHSA-3924-r96c-gp9w, without `qs` its four advisories, and without `ws` GHSA-37g9-w4hg-h9qr. `npm audit --omit=dev` and the full `npm audit` both report nothing at any severity. The `deepmerge` advisory (GHSA-gcqx-w48m-w2h4) the full audit used to report was withdrawn on 2026-11-16, see [SECURITY.md](../SECURITY.md#known-dependency-advisory-follow-up).
+Re-checked on **2026-12-23**, when the `domutils` entry was added for six advisories published the day before. Each of the five entries was confirmed by removing it, resolving the tree again and re-auditing: without `domutils` the production audit reports all six `domutils` advisories, two of them high. Without `glob` it reports GHSA-3g3m-2fjr-6pw4 and GHSA-qxr8-q827-836c in the production tree too. The full audit also needs `minimatch` (GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4), `qs` (its four advisories, still under `@stryker-mutator/core@10.2.0`) and `ws` (GHSA-37g9-w4hg-h9qr). With all five in place, `npm audit --omit=dev` and the full `npm audit` both report nothing at any severity.
+
+On **2026-12-09**, when the `minimatch` entry was raised for a third advisory, each of the then four entries was confirmed the same way: without `glob` the audit reports GHSA-3g3m-2fjr-6pw4, GHSA-qxr8-q827-836c and GHSA-c6wh-w8c3-cv3g, without `minimatch` GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4 and GHSA-3924-r96c-gp9w, without `qs` its four advisories, and without `ws` GHSA-37g9-w4hg-h9qr. `npm audit --omit=dev` and the full `npm audit` both report nothing at any severity. The `deepmerge` advisory (GHSA-gcqx-w48m-w2h4) the full audit used to report was withdrawn on 2026-11-16, see [SECURITY.md](../SECURITY.md#known-dependency-advisory-follow-up).
 
 The `glob`, `minimatch` and `ws` keys carry a version range, so each applies only to copies inside its advisories and leaves patched copies alone. Once every consumer asks for a fixed release the key matches nothing and can be deleted. The `glob` and `minimatch` keys move a dependency across a major version from what its parent declared, so `npm run lint`, `npm run build`, the full test suite with coverage and `npm run test:fuzz` were run against them on 2026-11-13. Two more advisories published on 2026-12-01 reach past their old upper bounds, so on 2026-12-02 the keys were widened from `<14.0.2` and `<11.0.1` to `<14.0.6` and `<11.0.8`. The forced releases were already patched, so nothing installed changed. On 2026-12-09 the `minimatch` key was widened again, from `<11.0.8` to `<11.0.10`, and its floor raised to `^11.0.10`, for GHSA-3924-r96c-gp9w. This time the installed tree did change: `@nestjs/cli` exact-pins `minimatch@11.0.9`, which sat inside the new advisory, and every copy now resolves to `11.0.12`.
 
@@ -88,6 +91,21 @@ npm view typed-rest-client@2 dependencies.qs
 ```sh
 npm view engine.io-client@latest dependencies.ws
 npm ls ws
+```
+
+#### `domutils`
+
+- **Vulnerabilities**: six advisories published on 2026-12-22, all fixed in `4.1.0` and none in any `3.x` release. Two are high: [GHSA-42h4-gpjh-8xhf](https://github.com/advisories/GHSA-42h4-gpjh-8xhf) (`removeSubsets()` uses excessive CPU on deeply nested or wide documents; covers `1.3.0` to `4.0.2`) and [GHSA-67qx-9g9r-35qr](https://github.com/advisories/GHSA-67qx-9g9r-35qr) (nested feed items multiply media objects in `getFeed()`; `2.8.0` to `4.0.2`). Four are moderate, all about deeply nested documents: [GHSA-qx47-vpjg-465w](https://github.com/advisories/GHSA-qx47-vpjg-465w) (`find()` and `findAll()` take quadratic time; `3.1.0` to `4.0.2`), [GHSA-f3vc-4w2g-4762](https://github.com/advisories/GHSA-f3vc-4w2g-4762) (text extraction overflows the call stack; `1.1.0` to `4.0.2`), [GHSA-5pwf-qwq7-cwxj](https://github.com/advisories/GHSA-5pwf-qwq7-cwxj) (`findOne()`, `existsOne()` and `getElementById()` overflow the call stack; `1.0.0` to `4.0.2`) and [GHSA-pvqx-4ghw-x6gp](https://github.com/advisories/GHSA-pvqx-4ghw-x6gp) (comparing node positions takes quadratic time; `1.5.0` to `4.0.2`).
+- **Root cause**: production tree. `MailService` builds every email's plain-text part with `html-to-text@10.0.1`, the newest release, which depends on `htmlparser2@^10.1.0`. `htmlparser2@10.1.0`, the newest 10.x, depends on `domutils@^3.2.2`. `htmlparser2@11` and `12` use `domutils@4`, but `html-to-text` hasn't moved to them, and `npm audit fix --force` only offers to downgrade `html-to-text` to `2.1.3`.
+- **Exposure**: low. `html-to-text` only converts HTML that the backend renders itself from its own EJS templates, and it walks the document itself, not through the affected `domutils` helpers. `htmlparser2` only calls `getFeed()` from its own `parseFeed()`, which the backend never uses.
+- **Override**: `"domutils@<4.1.0": "^4.1.2"`, added 2026-12-23. The key spans every release before `4.1.0`, so it covers the widest advisory range. It lifts the copy under `htmlparser2@10.1.0` across a major version, from `3.2.2` to `4.1.2`. `domutils@4` is ESM-only and brings `domhandler@6` and `dom-serializer@3` beside the `domhandler@5` the rest of `html-to-text` uses. Node 24 loads it through `require()`, and nothing in `html-to-text` imports `domutils` itself.
+- **Evidence**: the plain-text part `html-to-text` writes from the branded layout (headings, lists, a table, links, a quote, line breaks and the footer) is byte-for-byte the same with and without the override. The mail specs (`src/mail`, including `branded-email-templates.spec.ts`, which uses the real `html-to-text`), the full suite with coverage, `npm run test:fuzz`, lint and the build were run against it on 2026-12-23.
+
+**When it can be removed**: when `html-to-text` moves to `htmlparser2@11` or later, or `htmlparser2` publishes a 10.x release on `domutils@>=4.1.0`. Check with:
+
+```sh
+npm view html-to-text@latest dependencies.htmlparser2
+npm ls domutils
 ```
 
 #### `@nestjs-modules/mailer@4` and SendGrid removed (2026-10-27)
