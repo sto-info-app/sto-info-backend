@@ -7,6 +7,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 
 import { DataSource, IsNull, Repository } from 'typeorm';
 
+import { CustomTrackingConditionSetInput } from '../conditions/custom-tracking-condition.interface';
+import { CustomTrackingConditionService } from '../conditions/custom-tracking-condition.service';
 import { CUSTOM_TRACKING_LIMITS } from '../constants/custom-tracking-limits.constants';
 import { CUSTOM_TRACKING_RETENTION_DAYS } from '../constants/custom-tracking-retention.constants';
 import { CustomTrackingFieldEntity } from '../entities/custom-tracking-field.entity';
@@ -30,6 +32,8 @@ export interface CustomTrackingFieldInput {
   name: string;
   description: string | null;
   publiclyVisible: boolean;
+  /** Which characters it appears on. Absent or null means all of them. */
+  conditions?: CustomTrackingConditionSetInput | null;
   required: boolean;
   ownerEmptyMode: CustomTrackingEmptyMode;
   publicEmptyMode: CustomTrackingEmptyMode;
@@ -69,6 +73,7 @@ export class CustomTrackingFieldService {
    * @param _tabs - Establishes ownership through the owning Tab.
    * @param _support - The rules every level of the hierarchy shares.
    * @param _cascade - Marks a branch of the hierarchy as deleted.
+   * @param _conditions - Checks which characters it is to appear on.
    * @param _configuration - Checks the type-specific settings.
    * @param _dataSource - Opens the transaction a cascade or reorder needs.
    */
@@ -78,6 +83,7 @@ export class CustomTrackingFieldService {
     private readonly _tabs: CustomTrackingTabService,
     private readonly _support: CustomTrackingDefinitionSupportService,
     private readonly _cascade: CustomTrackingCascadeService,
+    private readonly _conditions: CustomTrackingConditionService,
     private readonly _configuration: CustomTrackingFieldConfigurationService,
     private readonly _dataSource: DataSource,
   ) {}
@@ -170,6 +176,10 @@ export class CustomTrackingFieldService {
         nameNormalized,
         description: input.description,
         publiclyVisible: input.publiclyVisible,
+        conditions: await this._conditions.validate(
+          section.targetScope,
+          input.conditions,
+        ),
         required: input.required,
         ownerEmptyMode: input.ownerEmptyMode,
         publicEmptyMode: input.publicEmptyMode,
@@ -227,6 +237,13 @@ export class CustomTrackingFieldService {
 
     if (changes.publiclyVisible !== undefined) {
       field.publiclyVisible = changes.publiclyVisible;
+    }
+
+    if (changes.conditions !== undefined) {
+      field.conditions = await this._conditions.validate(
+        field.targetScope,
+        changes.conditions,
+      );
     }
 
     if (changes.required !== undefined) {

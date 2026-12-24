@@ -25,6 +25,7 @@ describe('CustomTrackingDefinitionMapper', () => {
       orderIndex: 1000,
       publiclyVisible: false,
       suppressedAt: null,
+      conditions: null,
       suppressedByUserId: null,
       ...overrides,
     }) as CustomTrackingSectionEntity;
@@ -52,6 +53,7 @@ describe('CustomTrackingDefinitionMapper', () => {
         orderIndex: 1000,
         publiclyVisible: false,
         suppressed: false,
+        conditions: null,
       });
     });
 
@@ -82,6 +84,7 @@ describe('CustomTrackingDefinitionMapper', () => {
         orderIndex: 2000,
         publiclyVisible: true,
         suppressedAt: null,
+        conditions: null,
       } as CustomTrackingTabEntity;
 
       expect(mapper.toTab(tab)).toEqual({
@@ -92,6 +95,7 @@ describe('CustomTrackingDefinitionMapper', () => {
         orderIndex: 2000,
         publiclyVisible: true,
         suppressed: false,
+        conditions: null,
       });
     });
 
@@ -130,6 +134,7 @@ describe('CustomTrackingDefinitionMapper', () => {
         emptyPlaceholder: null,
         configuration: { maxLength: 40 },
         suppressedAt: null,
+        conditions: null,
         ...overrides,
       }) as unknown as CustomTrackingFieldEntity;
 
@@ -142,6 +147,7 @@ describe('CustomTrackingDefinitionMapper', () => {
         required: true,
         configuration: { maxLength: 40 },
         suppressed: false,
+        conditions: null,
         options: [],
       });
     });
