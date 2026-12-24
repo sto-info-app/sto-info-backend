@@ -246,6 +246,42 @@ export class FleetAudienceService {
   }
 
   /**
+   * Picks out the Fleets somebody may see, asking once for each.
+   *
+   * A standalone Fleet resolves to no scope, so {@link canViewScope} would
+   * always hide it. It is judged on its own audience, as its page is.
+   *
+   * @param fleets - The Fleets, repeats included.
+   * @param userId - The viewer, or null when signed out.
+   * @returns The IDs of those they may see.
+   */
+  async visibleFleetIds(
+    fleets: readonly {
+      id: string;
+      communityId: string | null;
+      visibility: FleetAudience;
+    }[],
+    userId: string | null,
+  ): Promise<ReadonlySet<string>> {
+    const distinct = [
+      ...new Map(fleets.map(fleet => [fleet.id, fleet])).values(),
+    ];
+    const seen = await Promise.all(
+      distinct.map(fleet => {
+        const ref = { kind: FleetScopeKind.FLEET, id: fleet.id };
+
+        return fleet.communityId === null
+          ? this.canView(fleet.visibility, ref, userId)
+          : this.canViewScope(ref, userId);
+      }),
+    );
+
+    return new Set(
+      distinct.filter((_fleet, index) => seen[index]).map(fleet => fleet.id),
+    );
+  }
+
+  /**
    * Reports whether somebody holds an open invitation to a Fleet.
    *
    * Open while it is waiting and has not lapsed, which is read from its

@@ -341,6 +341,57 @@ describe('FleetAudienceService: seeing a scope', () => {
     });
   });
 
+  describe('picking out the Fleets somebody may see', () => {
+    const fleet = (
+      id: string,
+      communityId: string | null,
+      visibility: FleetAudience,
+    ) => ({ id, communityId, visibility });
+
+    const placed = [
+      fleet('fleet-public', OPEN_COMMUNITY, FleetAudience.PUBLIC),
+      fleet('fleet-community', OPEN_COMMUNITY, FleetAudience.COMMUNITY),
+      fleet('fleet-public-in-closed', CLOSED_COMMUNITY, FleetAudience.PUBLIC),
+      fleet('fleet-private', OPEN_COMMUNITY, FleetAudience.PRIVATE),
+    ];
+
+    it.each([
+      ['a signed-out visitor', null, ['fleet-public']],
+      ['a stranger', STRANGER, ['fleet-public']],
+      [
+        'a follower',
+        FOLLOWER,
+        ['fleet-public', 'fleet-community', 'fleet-public-in-closed'],
+      ],
+      ['the owner', OWNER, placed.map(each => each.id)],
+    ])('answers for %s', async (_name, userId, expected) => {
+      const visible = await world.audience.visibleFleetIds(placed, userId);
+
+      expect([...visible]).toEqual(expected);
+    });
+
+    // It has no Community and so no scope: its own audience is all there is.
+    it('judges a standalone Fleet on its own audience', async () => {
+      const visible = await world.audience.visibleFleetIds(
+        [
+          fleet('standalone-public', null, FleetAudience.PUBLIC),
+          fleet('standalone-private', null, FleetAudience.PRIVATE),
+        ],
+        STRANGER,
+      );
+
+      expect([...visible]).toEqual(['standalone-public']);
+    });
+
+    it('asks once for a Fleet named twice', async () => {
+      const asked = jest.spyOn(world.audience, 'canViewScope');
+
+      await world.audience.visibleFleetIds([placed[0], placed[0]], STRANGER);
+
+      expect(asked).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('assertCanViewFleet', () => {
     const fleet = (id: string, visibility: FleetAudience) => ({
       id,
