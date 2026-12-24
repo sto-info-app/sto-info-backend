@@ -9,6 +9,7 @@ import { CharacterEntity } from '../sto/character/entities/character.entity';
 import { YouTubeUrlService } from '../storytime/content/youtube-url.service';
 import { StorytimeOrderingService } from '../storytime/shared/storytime-ordering.service';
 import { UserProfileEntity } from '../user/entities/user-profile.entity';
+import { CustomTrackingConditionService } from './conditions/custom-tracking-condition.service';
 import { CustomTrackingConfigurationController } from './custom-tracking-configuration.controller';
 import { CustomTrackingEditingGuard } from './custom-tracking-editing.guard';
 import { CustomTrackingFeatureService } from './custom-tracking-feature.service';
@@ -115,6 +116,7 @@ import { CustomTrackingValuesController } from './values/custom-tracking-values.
     CustomTrackingCascadeService,
     CustomTrackingDefinitionMapper,
     CustomTrackingFieldConfigurationService,
+    CustomTrackingConditionService,
     CustomTrackingSectionService,
     CustomTrackingTabService,
     CustomTrackingFieldService,
