@@ -24,6 +24,7 @@ import {
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { UserId } from 'src/auth/user-id.decorator';
 
+import { FleetAudienceService } from './authorisation/fleet-audience.service';
 import {
   AcceptCharacterFleetProposalDto,
   CharacterFleetMembershipDto,
@@ -32,6 +33,7 @@ import {
   RecordCharacterFleetDto,
   UpdateCharacterFleetVisibilityDto,
 } from './dto/character-fleet.dto';
+import { CharacterFleetMembershipEntity } from './entities/character-fleet-membership.entity';
 import { FleetFeatureService } from './fleet-feature.service';
 import { CharacterFleetMapper } from './mappers/character-fleet.mapper';
 import { CharacterFleetMembershipService } from './services/character-fleet-membership.service';
@@ -72,12 +74,15 @@ export class CharacterFleetsController {
    * @param _membershipService - Reads and writes personal Fleet history.
    * @param _proposalService - Reads and answers proposals.
    * @param _featureService - Reports whether the feature is switched on.
+   * @param _audienceService - Says which Fleets the owner may see, and so
+   *   whose emblems they are sent.
    * @param _mapper - Turns the records into their API shapes.
    */
   constructor(
     private readonly _membershipService: CharacterFleetMembershipService,
     private readonly _proposalService: CharacterFleetProposalService,
     private readonly _featureService: FleetFeatureService,
+    private readonly _audienceService: FleetAudienceService,
     private readonly _mapper: CharacterFleetMapper,
   ) {}
 
@@ -103,8 +108,16 @@ export class CharacterFleetsController {
       userId,
     );
 
+    const visible = await this._audienceService.visibleFleetIds(
+      memberships.map(membership => membership.fleet),
+      userId,
+    );
+
     return memberships.map(membership =>
-      this._mapper.toMembershipDto(membership),
+      this._mapper.toMembershipDto(
+        membership,
+        visible.has(membership.fleet.id),
+      ),
     );
   }
 
@@ -142,7 +155,7 @@ export class CharacterFleetsController {
       },
     );
 
-    return this._mapper.toMembershipDto(membership);
+    return this._membershipDto(membership, userId);
   }
 
   /**
@@ -174,7 +187,7 @@ export class CharacterFleetsController {
       dto.validTo === undefined ? new Date() : new Date(dto.validTo),
     );
 
-    return this._mapper.toMembershipDto(membership);
+    return this._membershipDto(membership, userId);
   }
 
   /**
@@ -205,7 +218,7 @@ export class CharacterFleetsController {
       dto.visibility,
     );
 
-    return this._mapper.toMembershipDto(membership);
+    return this._membershipDto(membership, userId);
   }
 
   /**
@@ -259,7 +272,14 @@ export class CharacterFleetsController {
       userId,
     );
 
-    return proposals.map(proposal => this._mapper.toProposalDto(proposal));
+    const visible = await this._audienceService.visibleFleetIds(
+      proposals.map(proposal => proposal.fleet),
+      userId,
+    );
+
+    return proposals.map(proposal =>
+      this._mapper.toProposalDto(proposal, visible.has(proposal.fleet.id)),
+    );
   }
 
   /**
@@ -296,7 +316,7 @@ export class CharacterFleetsController {
       { visibility: dto.visibility },
     );
 
-    return this._mapper.toMembershipDto(membership);
+    return this._membershipDto(membership, userId);
   }
 
   /**
@@ -325,6 +345,34 @@ export class CharacterFleetsController {
       userId,
     );
 
-    return this._mapper.toProposalDto(proposal);
+    const visible = await this._audienceService.visibleFleetIds(
+      [proposal.fleet],
+      userId,
+    );
+
+    return this._mapper.toProposalDto(proposal, visible.has(proposal.fleet.id));
+  }
+
+  /**
+   * Maps one membership for its owner, with the emblem only where they may
+   * see the Fleet.
+   *
+   * @param membership - The membership, with its Fleet loaded.
+   * @param userId - The owner.
+   * @returns The membership as they see it.
+   */
+  private async _membershipDto(
+    membership: CharacterFleetMembershipEntity,
+    userId: string,
+  ): Promise<CharacterFleetMembershipDto> {
+    const visible = await this._audienceService.visibleFleetIds(
+      [membership.fleet],
+      userId,
+    );
+
+    return this._mapper.toMembershipDto(
+      membership,
+      visible.has(membership.fleet.id),
+    );
   }
 }

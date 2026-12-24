@@ -8,6 +8,8 @@ import {
   ValidateIf,
 } from 'class-validator';
 
+import type { EmblemImageUrls } from 'src/shared/constants/image.constants';
+
 import { CharacterFleetMembershipSource } from '../enums/character-fleet-membership-source.enum';
 import { CharacterFleetProposalState } from '../enums/character-fleet-proposal-status.enum';
 import { FleetAudience } from '../enums/fleet-audience.enum';
@@ -19,8 +21,8 @@ import { FleetApplicationRoute } from '../recruitment/enums/fleet-application-ro
  * Enough to recognise it and to link to it, and nothing more. This shape is
  * returned to somebody reading their own Character, which is not a reason to
  * hand them a Fleet's recruitment state, its allegiance or its artwork — those
- * belong to the Fleet's own page, where the audience rules decide who sees
- * them. Its name, platform and address are what the sentence "this Character
+ * follow the Fleet's own audience, which {@link CharacterFleetCardDto} is held
+ * to before it adds the emblem. Its name, platform and address are what the sentence "this Character
  * is in that Fleet" needs to make sense.
  */
 export class CharacterFleetSummaryDto {
@@ -53,6 +55,34 @@ export class CharacterFleetSummaryDto {
 }
 
 /**
+ * The Fleet on one of a Character's own Fleet cards: the summary, and the
+ * emblem the card draws (sc-1564).
+ *
+ * Kept apart from the summary because the emblem follows the Fleet's own
+ * audience. Somebody's history may name a Fleet they can no longer see, and
+ * then the emblem is left out exactly as if the Fleet had none.
+ */
+export class CharacterFleetCardDto extends CharacterFleetSummaryDto {
+  @ApiProperty({
+    description:
+      'What the emblem shows, or null when nobody said, there is no emblem, ' +
+      'or the reader may not see the Fleet.',
+    nullable: true,
+    type: String,
+  })
+  emblemImageAlt: string | null;
+
+  @ApiProperty({
+    description:
+      'The emblem’s addresses, by variant, signed on the way out (FC-040), ' +
+      'or null when there is no emblem or the reader may not see the Fleet.',
+    nullable: true,
+    type: Object,
+  })
+  emblemImageUrls: EmblemImageUrls | null;
+}
+
+/**
  * One entry in a Character's own Fleet history.
  *
  * `source` is on it deliberately. A membership somebody typed in and one they
@@ -67,8 +97,8 @@ export class CharacterFleetMembershipDto {
   @ApiProperty({ description: 'The Character it is about.' })
   characterId: string;
 
-  @ApiProperty({ type: CharacterFleetSummaryDto })
-  fleet: CharacterFleetSummaryDto;
+  @ApiProperty({ type: CharacterFleetCardDto })
+  fleet: CharacterFleetCardDto;
 
   @ApiProperty({ description: 'When the membership began.' })
   validFrom: Date;
@@ -116,8 +146,8 @@ export class CharacterFleetProposalDto {
   @ApiProperty({ description: 'The Character it is about.' })
   characterId: string;
 
-  @ApiProperty({ type: CharacterFleetSummaryDto })
-  fleet: CharacterFleetSummaryDto;
+  @ApiProperty({ type: CharacterFleetCardDto })
+  fleet: CharacterFleetCardDto;
 
   @ApiProperty({
     enum: CharacterFleetProposalState,
