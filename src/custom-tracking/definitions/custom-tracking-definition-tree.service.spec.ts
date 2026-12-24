@@ -4,8 +4,13 @@ import { CustomTrackingFieldEntity } from '../entities/custom-tracking-field.ent
 import { CustomTrackingOptionEntity } from '../entities/custom-tracking-option.entity';
 import { CustomTrackingSectionEntity } from '../entities/custom-tracking-section.entity';
 import { CustomTrackingTabEntity } from '../entities/custom-tracking-tab.entity';
+import { CustomTrackingConditionAttribute } from '../enums/custom-tracking-condition-attribute.enum';
+import { CustomTrackingConditionMatch } from '../enums/custom-tracking-condition-match.enum';
 import { CustomTrackingTargetScope } from '../enums/custom-tracking-target-scope.enum';
-import { createRepositoryDouble } from '../testing/custom-tracking-test.doubles';
+import {
+  createRepositoryDouble,
+  someAttributes,
+} from '../testing/custom-tracking-test.doubles';
 import { CustomTrackingDefinitionTreeService } from './custom-tracking-definition-tree.service';
 
 describe('CustomTrackingDefinitionTreeService', () => {
@@ -51,6 +56,33 @@ describe('CustomTrackingDefinitionTreeService', () => {
     await expect(service.load(userId, scope)).resolves.toEqual([]);
 
     expect(tabs.double.find).not.toHaveBeenCalled();
+  });
+
+  // The builder's read keeps everything; a record's read does not.
+  it('leaves out what does not apply to one record', async () => {
+    const conditions = {
+      match: CustomTrackingConditionMatch.ALL,
+      conditions: [
+        {
+          attribute: CustomTrackingConditionAttribute.SEX as const,
+          valueIds: ['male'],
+        },
+      ],
+    };
+
+    sections.double.find.mockResolvedValue([
+      section('s1'),
+      { ...section('s2'), conditions },
+    ]);
+
+    const target = {
+      scope: CustomTrackingTargetScope.CHARACTER,
+      attributes: someAttributes(),
+    };
+    const applicable = await service.loadApplicable(userId, target);
+
+    expect(applicable.map(node => node.section.id)).toEqual(['s1']);
+    await expect(service.load(userId, target.scope)).resolves.toHaveLength(2);
   });
 
   it('assembles the four levels into one tree', async () => {

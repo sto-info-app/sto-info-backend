@@ -3,6 +3,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 
 import { In, IsNull, Repository } from 'typeorm';
 
+import { CustomTrackingCharacterAttributes } from '../conditions/custom-tracking-condition.interface';
+import { applicableSections } from '../conditions/custom-tracking-condition.utility';
 import { CustomTrackingFieldEntity } from '../entities/custom-tracking-field.entity';
 import { CustomTrackingOptionEntity } from '../entities/custom-tracking-option.entity';
 import { CustomTrackingSectionEntity } from '../entities/custom-tracking-section.entity';
@@ -119,6 +121,33 @@ export class CustomTrackingDefinitionTreeService {
           });
 
     return this.assemble(sections, tabs, fields, options);
+  }
+
+  /**
+   * Loads what applies to one Account or Character.
+   *
+   * What the builder needs is everything; what a record needs is this. Reading
+   * a record through {@link load} instead would show, and let somebody save
+   * over, Fields its conditions hide.
+   *
+   * @param userId - The owner.
+   * @param target - The record.
+   * @param target.scope - Whether it is an Account or a Character.
+   * @param target.attributes - What its conditions test, or null for an
+   *   Account.
+   * @returns The Sections, Tabs and Fields that apply to it.
+   */
+  async loadApplicable(
+    userId: string,
+    target: {
+      scope: CustomTrackingTargetScope;
+      attributes: CustomTrackingCharacterAttributes | null;
+    },
+  ): Promise<CustomTrackingSectionNode[]> {
+    return applicableSections(
+      await this.load(userId, target.scope),
+      target.attributes,
+    );
   }
 
   /**

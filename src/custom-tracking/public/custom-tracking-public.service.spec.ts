@@ -6,18 +6,21 @@ import { UserProfileEntity } from 'src/user/entities/user-profile.entity';
 
 import { CUSTOM_TRACKING_FEATURE_FLAGS } from '../constants/custom-tracking-feature.constants';
 import { CustomTrackingFeatureService } from '../custom-tracking-feature.service';
-import {
-  CustomTrackingDefinitionTreeService,
-  CustomTrackingSectionNode,
-} from '../definitions/custom-tracking-definition-tree.service';
+import { CustomTrackingSectionNode } from '../definitions/custom-tracking-definition-tree.service';
 import { CustomTrackingFieldEntity } from '../entities/custom-tracking-field.entity';
 import { CustomTrackingOptionEntity } from '../entities/custom-tracking-option.entity';
 import { CustomTrackingSectionEntity } from '../entities/custom-tracking-section.entity';
 import { CustomTrackingTabEntity } from '../entities/custom-tracking-tab.entity';
+import { CustomTrackingConditionAttribute } from '../enums/custom-tracking-condition-attribute.enum';
+import { CustomTrackingConditionMatch } from '../enums/custom-tracking-condition-match.enum';
 import { CustomTrackingEmptyMode } from '../enums/custom-tracking-empty-mode.enum';
 import { CustomTrackingFieldType } from '../enums/custom-tracking-field-type.enum';
 import { CustomTrackingTargetScope } from '../enums/custom-tracking-target-scope.enum';
-import { createRepositoryDouble } from '../testing/custom-tracking-test.doubles';
+import {
+  createRepositoryDouble,
+  createTreeDouble,
+  someAttributes,
+} from '../testing/custom-tracking-test.doubles';
 import {
   CustomTrackingStoredAnswer,
   CustomTrackingValueService,
@@ -151,7 +154,7 @@ describe('CustomTrackingPublicService', () => {
       characters.repository,
       profiles.repository,
       { isFlagEnabled } as unknown as CustomTrackingFeatureService,
-      { load } as unknown as CustomTrackingDefinitionTreeService,
+      createTreeDouble(load),
       { readAnswers } as unknown as CustomTrackingValueService,
     );
   });
@@ -283,6 +286,70 @@ describe('CustomTrackingPublicService', () => {
 
       await expect(project()).resolves.toEqual([]);
     });
+  });
+
+  describe('what a character’s conditions hide', () => {
+    const conditions = {
+      match: CustomTrackingConditionMatch.ALL,
+      conditions: [
+        {
+          attribute: CustomTrackingConditionAttribute.CLASS as const,
+          valueIds: ['science'],
+        },
+      ],
+    };
+    const captain = (classId: string): CharacterEntity =>
+      ({
+        id: 'character-1',
+        accountId: 'account-1',
+        ...someAttributes({ classId }),
+      }) as CharacterEntity;
+    const read = (): ReturnType<CustomTrackingPublicService['project']> =>
+      project(CustomTrackingTargetScope.CHARACTER, 'character-1');
+
+    beforeEach(() => {
+      load.mockResolvedValue(
+        tree([
+          field(),
+          field({ id: 'field-2', name: 'Secondary', conditions }),
+        ]),
+      );
+      readAnswers.mockResolvedValue([
+        answer(),
+        answer({ fieldId: 'field-2', fragment: { text: 'Deflector' } }),
+      ]);
+    });
+
+    // Label and value both: a heading with nothing under it would still say
+    // that something is there.
+    it('says nothing of a field that does not apply', async () => {
+      characters.double.findOne.mockResolvedValue(captain('tactical'));
+
+      const response = JSON.stringify(await read());
+
+      expect(response).toContain('Bellerophon');
+      expect(response).not.toContain('Secondary');
+      expect(response).not.toContain('Deflector');
+    });
+
+    it('publishes it for a character that matches', async () => {
+      characters.double.findOne.mockResolvedValue(captain('science'));
+
+      expect(JSON.stringify(await read())).toContain('Deflector');
+    });
+
+    it.each(['section', 'tab'] as const)(
+      'says nothing of anything inside a %s that does not apply',
+      async level => {
+        characters.double.findOne.mockResolvedValue(captain('tactical'));
+        load.mockResolvedValue(
+          tree([field()], [], { [level]: { conditions } }),
+        );
+
+        await expect(read()).resolves.toEqual([]);
+        expect(readAnswers).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe('each level of the hierarchy', () => {

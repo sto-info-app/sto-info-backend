@@ -7,6 +7,8 @@ import { AccountEntity } from 'src/sto/account/entities/account.entity';
 import { CharacterEntity } from 'src/sto/character/entities/character.entity';
 import { UserProfileEntity } from 'src/user/entities/user-profile.entity';
 
+import { CustomTrackingCharacterAttributes } from '../conditions/custom-tracking-condition.interface';
+import { characterAttributes } from '../conditions/custom-tracking-condition.utility';
 import { CUSTOM_TRACKING_FEATURE_FLAGS } from '../constants/custom-tracking-feature.constants';
 import { CustomTrackingFeatureService } from '../custom-tracking-feature.service';
 import {
@@ -52,6 +54,14 @@ export interface CustomTrackingPublicSection {
   tabs: CustomTrackingPublicTab[];
 }
 
+/** Whose record a visitor is reading, and what its conditions test. */
+interface CustomTrackingPublicOwner {
+  /** The owner. */
+  userId: string;
+  /** The Character's attributes, or null for an Account. */
+  attributes: CustomTrackingCharacterAttributes | null;
+}
+
 /**
  * What an anonymous visitor may read of somebody's custom tracking.
  *
@@ -67,6 +77,10 @@ export interface CustomTrackingPublicSection {
  * question — the extra query costs a few milliseconds on a page that is
  * heavily cached, and it is the difference between a leak being impossible and
  * a leak being one refactor away.
+ *
+ * The conditions on a Character's Sections, Tabs and Fields are applied before
+ * any of those flags, so what does not apply to this Character is neither
+ * projected nor mentioned.
  *
  * An administrator's suppression is a further gate on top of the user's own
  * flags. A suppressed Section, Tab or Field disappears from public view
@@ -121,15 +135,18 @@ export class CustomTrackingPublicService {
       return [];
     }
 
-    const ownerUserId = await this.resolveOwner(scope, targetId);
+    const owner = await this.resolveOwner(scope, targetId);
 
-    if (ownerUserId === null) {
+    if (owner === null) {
       return [];
     }
 
     const disabled = await this.disabledTypes();
     const visible = this.filter(
-      await this._tree.load(ownerUserId, scope),
+      await this._tree.loadApplicable(owner.userId, {
+        scope,
+        attributes: owner.attributes,
+      }),
       disabled,
     );
 
@@ -144,6 +161,7 @@ export class CustomTrackingPublicService {
         id: targetId,
         label: '',
         publiclyVisible: true,
+        attributes: owner.attributes,
       }),
     );
   }
@@ -153,53 +171,61 @@ export class CustomTrackingPublicService {
    *
    * @param scope - Whether an Account or a Character is being read.
    * @param targetId - The record being read.
-   * @returns The owner's user identifier, or null.
+   * @returns The owner, or null.
    */
   private async resolveOwner(
     scope: CustomTrackingTargetScope,
     targetId: string,
-  ): Promise<string | null> {
-    const account =
+  ): Promise<CustomTrackingPublicOwner | null> {
+    const owner =
       scope === CustomTrackingTargetScope.ACCOUNT
-        ? await this.findPublicAccount(targetId)
-        : await this.findPublicCharacterAccount(targetId);
+        ? await this.findAccountOwner(targetId, null)
+        : await this.findCharacterOwner(targetId);
 
-    if (!account) {
-      return null;
-    }
-
-    return (await this.isMemberPublic(account.userId)) ? account.userId : null;
+    return owner && (await this.isMemberPublic(owner.userId)) ? owner : null;
   }
 
   /**
-   * Finds a publicly visible STO Account.
+   * Finds who owns a publicly visible STO Account.
    *
-   * @param accountId - The Account being read.
-   * @returns The Account, or null.
+   * @param accountId - The Account being read, or read through.
+   * @param attributes - What the conditions test, or null for the Account
+   *   itself.
+   * @returns The owner, or null.
    */
-  private findPublicAccount(accountId: string): Promise<AccountEntity | null> {
-    return this._accountRepository.findOne({
+  private async findAccountOwner(
+    accountId: string,
+    attributes: CustomTrackingCharacterAttributes | null,
+  ): Promise<CustomTrackingPublicOwner | null> {
+    const account = await this._accountRepository.findOne({
       where: { id: accountId, publiclyVisible: true, deletedAt: IsNull() },
     });
+
+    return account ? { userId: account.userId, attributes } : null;
   }
 
   /**
-   * Finds the publicly visible Account a publicly visible Character sits on.
+   * Finds who owns a publicly visible Character on a publicly visible Account.
    *
    * Both gates, because a Character marked public on an Account that is not is
    * not reachable — and its custom data must not be either.
    *
    * @param characterId - The Character being read.
-   * @returns The owning Account, or null.
+   * @returns The owner, or null.
    */
-  private async findPublicCharacterAccount(
+  private async findCharacterOwner(
     characterId: string,
-  ): Promise<AccountEntity | null> {
+  ): Promise<CustomTrackingPublicOwner | null> {
     const character = await this._characterRepository.findOne({
       where: { id: characterId, publiclyVisible: true, deletedAt: IsNull() },
     });
 
-    return character ? this.findPublicAccount(character.accountId) : null;
+    return character
+      ? this.findAccountOwner(
+          character.accountId,
+          characterAttributes(character),
+        )
+      : null;
   }
 
   /**

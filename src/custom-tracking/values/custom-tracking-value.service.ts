@@ -36,7 +36,7 @@ export interface CustomTrackingStoredAnswer {
 export interface CustomTrackingRecord {
   /** The Account or Character being described. */
   target: CustomTrackingTarget;
-  /** The definitions applying to it. */
+  /** The definitions applying to it, its conditions already applied. */
   sections: CustomTrackingSectionNode[];
   /** What has been recorded so far. */
   answers: CustomTrackingStoredAnswer[];
@@ -99,6 +99,9 @@ export class CustomTrackingValueService {
   /**
    * Loads one record: its definitions and everything answered against it.
    *
+   * What a condition hides is left out altogether, definition and answer. The
+   * answer stays stored and comes back if the Character matches again.
+   *
    * @param userId - The owner.
    * @param scope - Whether an Account or a Character is wanted.
    * @param targetId - The record wanted.
@@ -111,12 +114,12 @@ export class CustomTrackingValueService {
     targetId: string,
   ): Promise<CustomTrackingRecord> {
     const target = await this._targets.findOwned(userId, scope, targetId);
-    const sections = await this._tree.load(userId, scope);
+    const sections = await this._tree.loadApplicable(userId, target);
 
     return {
       target,
       sections,
-      answers: await this.readAnswers(target),
+      answers: this.answersWithin(sections, await this.readAnswers(target)),
     };
   }
 
@@ -127,6 +130,9 @@ export class CustomTrackingValueService {
    * rule is applied to the record as it will stand afterwards rather than to
    * the submission alone — a user clearing an answer to a required Field has
    * to be stopped just as surely as one who never gave it.
+   *
+   * A Field hidden from this Character is not part of the record: it cannot be
+   * answered, it is not required, and whatever it already holds is left alone.
    *
    * @param userId - The owner.
    * @param scope - Whether an Account or a Character is being saved.
@@ -144,7 +150,7 @@ export class CustomTrackingValueService {
     submitted: CustomTrackingSubmittedAnswer[],
   ): Promise<CustomTrackingRecord> {
     const target = await this._targets.findOwned(userId, scope, targetId);
-    const sections = await this._tree.load(userId, scope);
+    const sections = await this._tree.loadApplicable(userId, target);
     const fieldsById = this.fieldsOf(sections);
     const existing = await this.readAnswers(target);
 
@@ -162,7 +168,7 @@ export class CustomTrackingValueService {
     return {
       target,
       sections,
-      answers: await this.readAnswers(target),
+      answers: this.answersWithin(sections, await this.readAnswers(target)),
     };
   }
 
@@ -210,6 +216,22 @@ export class CustomTrackingValueService {
         .map(selection => selection.optionId),
       image: images.find(image => image.valueId === value.id) ?? null,
     }));
+  }
+
+  /**
+   * Keeps only the answers to Fields that apply to a record.
+   *
+   * @param sections - The definitions applying to it.
+   * @param answers - Everything stored against it.
+   * @returns The answers its owner is shown.
+   */
+  private answersWithin(
+    sections: CustomTrackingSectionNode[],
+    answers: CustomTrackingStoredAnswer[],
+  ): CustomTrackingStoredAnswer[] {
+    const fields = this.fieldsOf(sections);
+
+    return answers.filter(answer => fields.has(answer.fieldId));
   }
 
   /**

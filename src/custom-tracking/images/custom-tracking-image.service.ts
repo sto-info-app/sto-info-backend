@@ -21,6 +21,7 @@ import {
   CustomTrackingImageSpec,
 } from '../constants/custom-tracking-image.constants';
 import { CUSTOM_TRACKING_LIMITS } from '../constants/custom-tracking-limits.constants';
+import { CustomTrackingDefinitionTreeService } from '../definitions/custom-tracking-definition-tree.service';
 import { CustomTrackingFieldService } from '../definitions/custom-tracking-field.service';
 import { CustomTrackingFieldEntity } from '../entities/custom-tracking-field.entity';
 import { CustomTrackingImageValueEntity } from '../entities/custom-tracking-image-value.entity';
@@ -83,6 +84,7 @@ export class CustomTrackingImageService {
    * @param _imageValueRepository - Repository of picture answers.
    * @param _fields - Establishes ownership of the Field.
    * @param _targets - Establishes ownership of the record.
+   * @param _tree - Says which Fields apply to the record.
    * @param _ingress - Checks a picture over and sends it to be scanned.
    * @param _withdrawal - Takes a published picture down.
    * @param _cleanup - Queues pictures nothing points at any more.
@@ -94,6 +96,7 @@ export class CustomTrackingImageService {
     private readonly _imageValueRepository: Repository<CustomTrackingImageValueEntity>,
     private readonly _fields: CustomTrackingFieldService,
     private readonly _targets: CustomTrackingTargetService,
+    private readonly _tree: CustomTrackingDefinitionTreeService,
     private readonly _ingress: ImageIngressService,
     private readonly _withdrawal: AssetWithdrawalService,
     private readonly _cleanup: CustomTrackingImageCleanupService,
@@ -130,6 +133,7 @@ export class CustomTrackingImageService {
 
     this.assertTakesPictures(field);
     this.assertScopeMatches(field, target);
+    await this.assertApplies(upload.userId, field, target);
 
     const altText = this.checkedAltText(upload.altText);
     const spec = this.specOf(field);
@@ -185,6 +189,10 @@ export class CustomTrackingImageService {
    * have changed hands, and ADR-0006 requires publication to be performed
    * against current permissions rather than against the ones that applied
    * when the file arrived.
+   *
+   * Conditions are not among them. A Character that stopped matching while its
+   * picture was being scanned keeps the picture, hidden, as it keeps every
+   * other value.
    *
    * @param published - The cleared picture and what it answers.
    * @returns The identifier it replaced, or null where there was none.
@@ -279,6 +287,8 @@ export class CustomTrackingImageService {
     const field = await this._fields.findOwned(userId, fieldId);
     const target = await this._targets.findOwned(userId, scope, targetId);
 
+    await this.assertApplies(userId, field, target);
+
     return this.findExisting(this._dataSource.manager, field, target);
   }
 
@@ -299,6 +309,8 @@ export class CustomTrackingImageService {
   ): Promise<void> {
     const field = await this._fields.findOwned(userId, fieldId);
     const target = await this._targets.findOwned(userId, scope, targetId);
+
+    await this.assertApplies(userId, field, target);
 
     const existing = await this.findExisting(
       this._dataSource.manager,
@@ -471,6 +483,40 @@ export class CustomTrackingImageService {
     if (field.targetScope !== target.scope) {
       throw new BadRequestException(
         'That field does not describe this kind of record.',
+      );
+    }
+  }
+
+  /**
+   * Requires the Field to be one this record shows.
+   *
+   * A Field its conditions hide is no part of the record, so its picture is
+   * neither read, replaced nor removed through it.
+   *
+   * @param userId - The owner.
+   * @param field - The Field being answered.
+   * @param target - The record described.
+   * @throws NotFoundException when conditions hide the Field.
+   */
+  private async assertApplies(
+    userId: string,
+    field: CustomTrackingFieldEntity,
+    target: CustomTrackingTarget,
+  ): Promise<void> {
+    if (target.scope === CustomTrackingTargetScope.ACCOUNT) {
+      return;
+    }
+
+    const sections = await this._tree.loadApplicable(userId, target);
+    const applies = sections.some(({ tabs }) =>
+      tabs.some(({ fields }) =>
+        fields.some(node => node.field.id === field.id),
+      ),
+    );
+
+    if (!applies) {
+      throw new NotFoundException(
+        'That record has no such field. Reload the page and try again.',
       );
     }
   }
