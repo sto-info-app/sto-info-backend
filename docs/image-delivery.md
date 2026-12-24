@@ -80,6 +80,9 @@ The browser no longer builds a picture's address. The API sends `bannerImageUrl`
 and `imageUrl` for a Custom Tracking picture, alongside the IDs. Profile, Character and Storytime
 pictures already came as addresses.
 
+A Character's own Fleet cards get `emblemImageUrls` too. The address is left out, as if the Fleet
+had no emblem, when the Character's owner may not see that Fleet.
+
 A Community, Fleet or Armada banner is sent at `banner2400x480` (`BANNER_VARIANT`), the full size
 a banner has to be uploaded at, so a high-density screen gets the detail it was given. `public`
 came out 1366 wide, which is soft at double density. Storytime's banners use the same variant.

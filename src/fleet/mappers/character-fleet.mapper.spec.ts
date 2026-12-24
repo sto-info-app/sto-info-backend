@@ -62,6 +62,52 @@ describe('CharacterFleetMapper', () => {
     });
   });
 
+  /**
+   * The emblem goes with the Fleet: an owner whose history names a Fleet they
+   * can no longer see is sent neither its address nor its description.
+   */
+  describe('the Fleet a card draws', () => {
+    const withEmblem = fleet({
+      emblemImageId: 'emblem-1',
+      emblemImageAlt: 'A golden sun',
+    });
+
+    it('carries the emblem at each size', () => {
+      expect(mapper.toCardDto(withEmblem, true)).toEqual({
+        ...mapper.toSummaryDto(withEmblem),
+        emblemImageAlt: 'A golden sun',
+        emblemImageUrls: {
+          square100: expect.stringContaining('/emblem-1/square100'),
+          square300: expect.stringContaining('/emblem-1/square300'),
+        },
+      });
+    });
+
+    it('sends no emblem of a Fleet the reader may not see', () => {
+      expect(mapper.toCardDto(withEmblem, false)).toEqual({
+        ...mapper.toSummaryDto(withEmblem),
+        emblemImageAlt: null,
+        emblemImageUrls: null,
+      });
+    });
+
+    it('says a Fleet without an emblem has none', () => {
+      const card = mapper.toCardDto(
+        fleet({ emblemImageId: null, emblemImageAlt: null }),
+        true,
+      );
+
+      expect(card.emblemImageAlt).toBeNull();
+      expect(card.emblemImageUrls).toBeNull();
+    });
+
+    it('leaves the emblem out of the bare summary', () => {
+      expect(mapper.toSummaryDto(withEmblem)).not.toHaveProperty(
+        'emblemImageUrls',
+      );
+    });
+  });
+
   describe('a membership', () => {
     it('maps exactly the fields the owner is given', () => {
       const membership = Object.assign(new CharacterFleetMembershipEntity(), {
@@ -76,10 +122,10 @@ describe('CharacterFleetMapper', () => {
         recordedAt: new Date('2026-01-02T00:00:00.000Z'),
       });
 
-      expect(mapper.toMembershipDto(membership)).toEqual({
+      expect(mapper.toMembershipDto(membership, true)).toEqual({
         id: 'membership-1',
         characterId: 'character-1',
-        fleet: mapper.toSummaryDto(fleet()),
+        fleet: mapper.toCardDto(fleet(), true),
         validFrom: new Date('2026-01-01T00:00:00.000Z'),
         validTo: null,
         source: CharacterFleetMembershipSource.CONFIRMED_IMPORT,
@@ -111,7 +157,7 @@ describe('CharacterFleetMapper', () => {
         updatedAt: new Date('2026-01-01Z'),
       });
 
-      expect(Object.keys(mapper.toMembershipDto(membership))).not.toEqual(
+      expect(Object.keys(mapper.toMembershipDto(membership, true))).not.toEqual(
         expect.arrayContaining([
           'actorUserId',
           'deletedAt',
@@ -147,13 +193,14 @@ describe('CharacterFleetMapper', () => {
     it('reports where it stands rather than its stored status', () => {
       const dto = mapper.toProposalDto(
         proposal(),
+        true,
         new Date('2026-02-01T00:00:00.000Z'),
       );
 
       expect(dto).toEqual({
         id: 'proposal-1',
         characterId: 'character-1',
-        fleet: mapper.toSummaryDto(fleet()),
+        fleet: mapper.toCardDto(fleet(), true),
         state: CharacterFleetProposalState.PENDING,
         observedAt: new Date('2026-01-01T00:00:00.000Z'),
         raisedAt: new Date('2026-01-02T00:00:00.000Z'),
@@ -173,6 +220,7 @@ describe('CharacterFleetMapper', () => {
           applicationId: 'application-1',
           application: { route } as FleetApplicationEntity,
         }),
+        true,
       );
 
       expect(dto.recruitedBy).toBe(route);
@@ -187,6 +235,7 @@ describe('CharacterFleetMapper', () => {
     it('says a lapsed one is expired without anything having swept it', () => {
       const dto = mapper.toProposalDto(
         proposal(),
+        true,
         new Date('2026-06-01T00:00:00.000Z'),
       );
 
@@ -196,6 +245,7 @@ describe('CharacterFleetMapper', () => {
     it('judges the deadline against now when no instant is given', () => {
       const dto = mapper.toProposalDto(
         proposal({ expiresAt: new Date('2000-01-01Z') }),
+        true,
       );
 
       expect(dto.state).toBe(CharacterFleetProposalState.EXPIRED);
@@ -204,6 +254,7 @@ describe('CharacterFleetMapper', () => {
     it('never says who proposed it', () => {
       const dto = mapper.toProposalDto(
         proposal({ proposedByUserId: 'officer-1' }),
+        true,
         new Date('2026-02-01Z'),
       );
 

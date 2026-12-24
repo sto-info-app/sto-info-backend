@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
 
+import { emblemUrlsOf } from 'src/shared/constants/image.constants';
+
 import {
+  CharacterFleetCardDto,
   CharacterFleetMembershipDto,
   CharacterFleetProposalDto,
   CharacterFleetSummaryDto,
@@ -42,18 +45,39 @@ export class CharacterFleetMapper {
   }
 
   /**
+   * Maps the Fleet one of the Character's own cards draws.
+   *
+   * @param fleet - The Fleet, with its platform and Community loaded.
+   * @param fleetVisible - Whether the reader may see the Fleet itself. When
+   *   they may not, no emblem is sent.
+   * @returns The summary, with the emblem where it may be shown.
+   */
+  toCardDto(
+    fleet: StoFleetEntity,
+    fleetVisible: boolean,
+  ): CharacterFleetCardDto {
+    return {
+      ...this.toSummaryDto(fleet),
+      emblemImageAlt: fleetVisible ? fleet.emblemImageAlt : null,
+      emblemImageUrls: fleetVisible ? emblemUrlsOf(fleet.emblemImageId) : null,
+    };
+  }
+
+  /**
    * Maps one entry of a Character's Fleet history.
    *
    * @param membership - The membership, with its Fleet loaded.
+   * @param fleetVisible - Whether the owner may see the Fleet itself.
    * @returns The membership as its owner sees it.
    */
   toMembershipDto(
     membership: CharacterFleetMembershipEntity,
+    fleetVisible: boolean,
   ): CharacterFleetMembershipDto {
     return {
       id: membership.id,
       characterId: membership.characterId,
-      fleet: this.toSummaryDto(membership.fleet),
+      fleet: this.toCardDto(membership.fleet, fleetVisible),
       validFrom: membership.validFrom,
       validTo: membership.validTo,
       source: membership.source,
@@ -68,17 +92,19 @@ export class CharacterFleetMapper {
    *
    * @param proposal - The proposal, with its Fleet and any application
    *   loaded.
+   * @param fleetVisible - Whether the owner may see the Fleet itself.
    * @param now - The instant to judge the deadline at.
    * @returns The proposal as the Character's owner sees it.
    */
   toProposalDto(
     proposal: CharacterFleetProposalEntity,
+    fleetVisible: boolean,
     now: Date = new Date(),
   ): CharacterFleetProposalDto {
     return {
       id: proposal.id,
       characterId: proposal.characterId,
-      fleet: this.toSummaryDto(proposal.fleet),
+      fleet: this.toCardDto(proposal.fleet, fleetVisible),
       state: toProposalState(proposal, now),
       observedAt: proposal.observedAt,
       raisedAt: proposal.raisedAt,

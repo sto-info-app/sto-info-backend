@@ -2,6 +2,7 @@ import { NotFoundException } from '@nestjs/common';
 
 import { PlatformEntity } from 'src/sto/platform/entities/platform.entity';
 
+import { FleetAudienceService } from './authorisation/fleet-audience.service';
 import { CharacterFleetsController } from './character-fleets.controller';
 import { CharacterFleetMembershipEntity } from './entities/character-fleet-membership.entity';
 import { CharacterFleetProposalEntity } from './entities/character-fleet-proposal.entity';
@@ -29,6 +30,7 @@ describe('CharacterFleetsController', () => {
     decline: jest.Mock;
   };
   let featureService: { assertEnabled: jest.Mock };
+  let audienceService: { visibleFleetIds: jest.Mock };
 
   const characterId = '11111111-1111-4111-8111-111111111111';
   const ownerId = 'user-1';
@@ -39,6 +41,8 @@ describe('CharacterFleetsController', () => {
     slug: 'sol-defence-force',
     platform: Object.assign(new PlatformEntity(), { name: 'Windows' }),
     community: null,
+    emblemImageId: 'emblem-1',
+    emblemImageAlt: 'A golden sun',
   });
 
   const membership = Object.assign(new CharacterFleetMembershipEntity(), {
@@ -78,11 +82,15 @@ describe('CharacterFleetsController', () => {
       decline: jest.fn(() => Promise.resolve(proposal)),
     };
     featureService = { assertEnabled: jest.fn(() => Promise.resolve()) };
+    audienceService = {
+      visibleFleetIds: jest.fn(() => Promise.resolve(new Set(['fleet-1']))),
+    };
 
     controller = new CharacterFleetsController(
       membershipService as unknown as CharacterFleetMembershipService,
       proposalService as unknown as CharacterFleetProposalService,
       featureService as unknown as FleetFeatureService,
+      audienceService as unknown as FleetAudienceService,
       new CharacterFleetMapper(),
     );
   });
@@ -162,6 +170,78 @@ describe('CharacterFleetsController', () => {
 
         await expect(call()).rejects.toThrow(NotFoundException);
         expect(mock()).not.toHaveBeenCalled();
+      },
+    );
+  });
+
+  /**
+   * sc-1564: every answer that names a Fleet carries its emblem, and none
+   * does where the owner may not see that Fleet.
+   */
+  describe('the emblem', () => {
+    const answers: [string, () => Promise<unknown>][] = [
+      ['the history', () => controller.history(characterId, ownerId)],
+      [
+        'recording one',
+        () =>
+          controller.record(
+            characterId,
+            { fleetId: 'fleet-1', validFrom: '2026-01-01T00:00:00.000Z' },
+            ownerId,
+          ),
+      ],
+      ['leaving', () => controller.leave(characterId, {}, ownerId)],
+      [
+        'the visibility change',
+        () =>
+          controller.setVisibility(
+            characterId,
+            'membership-1',
+            { visibility: FleetAudience.PUBLIC },
+            ownerId,
+          ),
+      ],
+      ['the proposals', () => controller.proposals(characterId, ownerId)],
+      [
+        'accepting one',
+        () => controller.accept(characterId, 'proposal-1', {}, ownerId),
+      ],
+      [
+        'declining one',
+        () => controller.decline(characterId, 'proposal-1', ownerId),
+      ],
+    ];
+
+    it.each(answers)('goes with %s', async (_name, call) => {
+      const [answer] = [await call()].flat();
+
+      expect(answer).toHaveProperty('fleet.emblemImageAlt', 'A golden sun');
+      expect(answer).toHaveProperty(
+        'fleet.emblemImageUrls.square100',
+        expect.stringContaining('emblem-1'),
+      );
+      expect(audienceService.visibleFleetIds).toHaveBeenCalledWith(
+        [fleet],
+        ownerId,
+      );
+    });
+
+    it.each(answers)(
+      'is left out of %s when the owner may not see the Fleet',
+      async (_name, call) => {
+        audienceService.visibleFleetIds.mockResolvedValue(new Set());
+
+        const answer = await call();
+
+        expect([answer].flat()).toEqual([
+          expect.objectContaining({
+            fleet: expect.objectContaining({
+              emblemImageAlt: null,
+              emblemImageUrls: null,
+            }),
+          }),
+        ]);
+        expect(JSON.stringify(answer)).not.toContain('emblem-1');
       },
     );
   });
