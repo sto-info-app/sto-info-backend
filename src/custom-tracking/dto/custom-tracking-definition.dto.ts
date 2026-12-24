@@ -1,14 +1,17 @@
 import { ApiProperty } from '@nestjs/swagger';
 
+import { Type } from 'class-transformer';
 import {
   IsBoolean,
   IsNotEmpty,
   IsOptional,
   IsString,
   MaxLength,
+  ValidateNested,
 } from 'class-validator';
 
 import { CUSTOM_TRACKING_LIMITS } from '../constants/custom-tracking-limits.constants';
+import { CustomTrackingConditionSetDto } from './custom-tracking-condition.dto';
 
 /** Shared create properties for a definition. */
 export class CreateCustomTrackingDefinitionDto {
@@ -40,6 +43,18 @@ export class CreateCustomTrackingDefinitionDto {
   @IsOptional()
   @IsBoolean()
   publiclyVisible = false;
+
+  @ApiProperty({
+    description:
+      'Which characters this definition appears on, or null for all of them. Characters only.',
+    nullable: true,
+    required: false,
+    type: CustomTrackingConditionSetDto,
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => CustomTrackingConditionSetDto)
+  conditions?: CustomTrackingConditionSetDto | null = null;
 }
 
 /** Shared update properties for a definition. */
@@ -73,4 +88,16 @@ export class UpdateCustomTrackingDefinitionDto {
   @IsOptional()
   @IsBoolean()
   publiclyVisible?: boolean;
+
+  @ApiProperty({
+    description:
+      'Which characters this definition appears on, or null to show it on all of them. Characters only.',
+    nullable: true,
+    required: false,
+    type: CustomTrackingConditionSetDto,
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => CustomTrackingConditionSetDto)
+  conditions?: CustomTrackingConditionSetDto | null;
 }

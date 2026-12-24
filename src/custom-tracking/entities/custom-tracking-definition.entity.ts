@@ -8,6 +8,9 @@ import {
   UpdateDateColumn,
 } from 'typeorm';
 
+import { CustomTrackingConditionSet } from '../conditions/custom-tracking-condition.interface';
+import { CustomTrackingConditionSetDto } from '../dto/custom-tracking-condition.dto';
+
 /** Columns shared by sections, tabs and fields; inherited without a new table. */
 export abstract class CustomTrackingDefinitionEntity {
   @ApiProperty({ description: 'Unique identifier.' })
@@ -57,6 +60,15 @@ export abstract class CustomTrackingDefinitionEntity {
   })
   @Column({ type: 'uuid', nullable: true, default: null })
   suppressedByUserId: string | null;
+
+  @ApiProperty({
+    description:
+      'Which characters this definition appears on, or null for all of them.',
+    nullable: true,
+    type: CustomTrackingConditionSetDto,
+  })
+  @Column({ type: 'jsonb', nullable: true, default: null })
+  conditions: CustomTrackingConditionSet | null;
 
   @CreateDateColumn()
   createdAt: Date;

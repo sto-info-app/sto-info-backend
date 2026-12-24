@@ -41,6 +41,7 @@ export class CustomTrackingDefinitionMapper {
       orderIndex: section.orderIndex,
       publiclyVisible: section.publiclyVisible,
       suppressed: section.suppressedAt !== null,
+      conditions: section.conditions,
     };
   }
 
@@ -59,6 +60,7 @@ export class CustomTrackingDefinitionMapper {
       orderIndex: tab.orderIndex,
       publiclyVisible: tab.publiclyVisible,
       suppressed: tab.suppressedAt !== null,
+      conditions: tab.conditions,
     };
   }
 
@@ -87,6 +89,7 @@ export class CustomTrackingDefinitionMapper {
       emptyPlaceholder: field.emptyPlaceholder,
       configuration: field.configuration as unknown as Record<string, unknown>,
       suppressed: field.suppressedAt !== null,
+      conditions: field.conditions,
       options: options.map(option => this.toOption(option)),
     };
   }

@@ -3,6 +3,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 
 import { DataSource, IsNull, Repository } from 'typeorm';
 
+import { CustomTrackingConditionSetInput } from '../conditions/custom-tracking-condition.interface';
+import { CustomTrackingConditionService } from '../conditions/custom-tracking-condition.service';
 import { CUSTOM_TRACKING_LIMITS } from '../constants/custom-tracking-limits.constants';
 import { CustomTrackingSectionEntity } from '../entities/custom-tracking-section.entity';
 import { CustomTrackingTargetScope } from '../enums/custom-tracking-target-scope.enum';
@@ -21,6 +23,8 @@ export interface CustomTrackingSectionInput {
   name: string;
   description: string | null;
   publiclyVisible: boolean;
+  /** Which characters it appears on. Absent or null means all of them. */
+  conditions?: CustomTrackingConditionSetInput | null;
 }
 
 /** What a caller may change about an existing Section. */
@@ -42,6 +46,7 @@ export class CustomTrackingSectionService {
    * @param _sectionRepository - Repository of Sections.
    * @param _support - The rules every level of the hierarchy shares.
    * @param _cascade - Marks a branch of the hierarchy as deleted.
+   * @param _conditions - Checks which characters it is to appear on.
    * @param _dataSource - Opens the transaction a cascade or reorder needs.
    */
   constructor(
@@ -49,6 +54,7 @@ export class CustomTrackingSectionService {
     private readonly _sectionRepository: Repository<CustomTrackingSectionEntity>,
     private readonly _support: CustomTrackingDefinitionSupportService,
     private readonly _cascade: CustomTrackingCascadeService,
+    private readonly _conditions: CustomTrackingConditionService,
     private readonly _dataSource: DataSource,
   ) {}
 
@@ -140,6 +146,10 @@ export class CustomTrackingSectionService {
         nameNormalized,
         description: input.description,
         publiclyVisible: input.publiclyVisible,
+        conditions: await this._conditions.validate(
+          targetScope,
+          input.conditions,
+        ),
         orderIndex: await this._support.nextOrderIndex(
           this._sectionRepository,
           {
@@ -198,6 +208,13 @@ export class CustomTrackingSectionService {
 
     if (changes.publiclyVisible !== undefined) {
       section.publiclyVisible = changes.publiclyVisible;
+    }
+
+    if (changes.conditions !== undefined) {
+      section.conditions = await this._conditions.validate(
+        section.targetScope,
+        changes.conditions,
+      );
     }
 
     return this._sectionRepository.save(section);

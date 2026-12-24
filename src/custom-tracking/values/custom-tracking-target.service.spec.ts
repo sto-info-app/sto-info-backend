@@ -6,7 +6,10 @@ import { AccountEntity } from 'src/sto/account/entities/account.entity';
 import { CharacterEntity } from 'src/sto/character/entities/character.entity';
 
 import { CustomTrackingTargetScope } from '../enums/custom-tracking-target-scope.enum';
-import { createRepositoryDouble } from '../testing/custom-tracking-test.doubles';
+import {
+  createRepositoryDouble,
+  someAttributes,
+} from '../testing/custom-tracking-test.doubles';
 import { CustomTrackingTargetService } from './custom-tracking-target.service';
 
 describe('CustomTrackingTargetService', () => {
@@ -42,6 +45,7 @@ describe('CustomTrackingTargetService', () => {
       id: 'character-1',
       fullHandle: 'Kira@ares',
       publiclyVisible: false,
+      ...someAttributes(),
       ...overrides,
     }) as CharacterEntity;
 
@@ -60,6 +64,7 @@ describe('CustomTrackingTargetService', () => {
         id: 'account-1',
         label: 'ares',
         publiclyVisible: true,
+        attributes: null,
       });
     });
 
@@ -77,6 +82,7 @@ describe('CustomTrackingTargetService', () => {
         id: 'character-1',
         label: 'Kira@ares',
         publiclyVisible: false,
+        attributes: someAttributes(),
       });
     });
 
@@ -162,6 +168,7 @@ describe('CustomTrackingTargetService', () => {
           id: 'account-1',
           label: 'ares',
           publiclyVisible: true,
+          attributes: null,
         }),
       ).toEqual({ accountId: 'account-1', deletedAt: IsNull() });
     });
@@ -173,6 +180,7 @@ describe('CustomTrackingTargetService', () => {
           id: 'character-1',
           label: 'Kira@ares',
           publiclyVisible: false,
+          attributes: someAttributes(),
         }),
       ).toEqual({ characterId: 'character-1', deletedAt: IsNull() });
     });

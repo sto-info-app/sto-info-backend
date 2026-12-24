@@ -11,11 +11,14 @@ import { CUSTOM_TRACKING_LIMITS } from '../constants/custom-tracking-limits.cons
 import { CustomTrackingFieldEntity } from '../entities/custom-tracking-field.entity';
 import { CustomTrackingSectionEntity } from '../entities/custom-tracking-section.entity';
 import { CustomTrackingTabEntity } from '../entities/custom-tracking-tab.entity';
+import { CustomTrackingConditionAttribute } from '../enums/custom-tracking-condition-attribute.enum';
+import { CustomTrackingConditionMatch } from '../enums/custom-tracking-condition-match.enum';
 import { CustomTrackingEmptyMode } from '../enums/custom-tracking-empty-mode.enum';
 import { CustomTrackingFieldType } from '../enums/custom-tracking-field-type.enum';
 import { CustomTrackingTargetScope } from '../enums/custom-tracking-target-scope.enum';
 import { CustomTrackingFieldPicture } from '../images/custom-tracking-field-picture.service';
 import {
+  createConditionService,
   createDataSourceDouble,
   createEntityManagerDouble,
   createRepositoryDouble,
@@ -103,6 +106,7 @@ describe('CustomTrackingFieldService', () => {
         withdraw,
         describeFieldDeletion,
       } as unknown as CustomTrackingCascadeService,
+      createConditionService(),
       new CustomTrackingFieldConfigurationService(),
       createDataSourceDouble(managerDouble.manager) as unknown as DataSource,
     );
@@ -408,6 +412,78 @@ describe('CustomTrackingFieldService', () => {
       await expect(
         service.update(userId, 'field-1', { required: true }),
       ).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe('which characters it appears on', () => {
+    const conditions = {
+      match: CustomTrackingConditionMatch.ALL,
+      conditions: [
+        {
+          attribute: CustomTrackingConditionAttribute.LEVEL as const,
+          minimum: 50,
+          maximum: null,
+        },
+      ],
+    };
+
+    it('stores the conditions it was created with', async () => {
+      sectionOf.mockResolvedValue({
+        id: 'section-1',
+        userId,
+        targetScope: CustomTrackingTargetScope.CHARACTER,
+      } as CustomTrackingSectionEntity);
+      await service.create(userId, 'tab-1', input({ conditions }));
+
+      expect(fields.double.create).toHaveBeenCalledWith(
+        expect.objectContaining({ conditions }),
+      );
+    });
+
+    it('changes them when asked to', async () => {
+      const field = existing({
+        targetScope: CustomTrackingTargetScope.CHARACTER,
+      });
+
+      fields.double.findOne.mockResolvedValue(field);
+
+      await service.update(userId, 'field-1', { conditions });
+
+      expect(field.conditions).toEqual(conditions);
+    });
+
+    it('removes them when asked to', async () => {
+      const field = existing({
+        targetScope: CustomTrackingTargetScope.CHARACTER,
+        conditions,
+      });
+
+      fields.double.findOne.mockResolvedValue(field);
+
+      await service.update(userId, 'field-1', { conditions: null });
+
+      expect(field.conditions).toBeNull();
+    });
+
+    it('leaves them alone when they are not mentioned', async () => {
+      const field = existing({
+        targetScope: CustomTrackingTargetScope.CHARACTER,
+        conditions,
+      });
+
+      fields.double.findOne.mockResolvedValue(field);
+
+      await service.update(userId, 'field-1', { description: 'Changed' });
+
+      expect(field.conditions).toBe(conditions);
+    });
+
+    it('refuses them on something tracked for accounts', async () => {
+      fields.double.findOne.mockResolvedValue(existing());
+
+      await expect(
+        service.update(userId, 'field-1', { conditions }),
+      ).rejects.toThrow(/only be set on what you track for characters/);
     });
   });
 

@@ -5,18 +5,21 @@ import { DataSource } from 'typeorm';
 
 import { YouTubeUrlService } from 'src/storytime/content/youtube-url.service';
 
-import {
-  CustomTrackingDefinitionTreeService,
-  CustomTrackingSectionNode,
-} from '../definitions/custom-tracking-definition-tree.service';
+import { CustomTrackingSectionNode } from '../definitions/custom-tracking-definition-tree.service';
 import { CustomTrackingFieldEntity } from '../entities/custom-tracking-field.entity';
 import { CustomTrackingImageValueEntity } from '../entities/custom-tracking-image-value.entity';
 import { CustomTrackingValueOptionEntity } from '../entities/custom-tracking-value-option.entity';
 import { CustomTrackingValueEntity } from '../entities/custom-tracking-value.entity';
+import { CustomTrackingConditionAttribute } from '../enums/custom-tracking-condition-attribute.enum';
+import { CustomTrackingConditionMatch } from '../enums/custom-tracking-condition-match.enum';
 import { CustomTrackingFieldType } from '../enums/custom-tracking-field-type.enum';
 import { CustomTrackingTargetScope } from '../enums/custom-tracking-target-scope.enum';
 import { CustomTrackingObservabilityService } from '../observability/custom-tracking-observability.service';
-import { createRepositoryDouble } from '../testing/custom-tracking-test.doubles';
+import {
+  createRepositoryDouble,
+  createTreeDouble,
+  someAttributes,
+} from '../testing/custom-tracking-test.doubles';
 import {
   CustomTrackingTarget,
   CustomTrackingTargetService,
@@ -33,6 +36,7 @@ describe('CustomTrackingValueService', () => {
     id: 'account-1',
     label: 'ares',
     publiclyVisible: true,
+    attributes: null,
   };
 
   let service: CustomTrackingValueService;
@@ -123,7 +127,7 @@ describe('CustomTrackingValueService', () => {
             ? { accountId: t.id }
             : { characterId: t.id },
       } as unknown as CustomTrackingTargetService,
-      { load: loadTree } as unknown as CustomTrackingDefinitionTreeService,
+      createTreeDouble(loadTree),
       new CustomTrackingValueValidationService(new YouTubeUrlService()),
       { valueRefused } as unknown as CustomTrackingObservabilityService,
       {
@@ -190,6 +194,106 @@ describe('CustomTrackingValueService', () => {
     });
   });
 
+  describe('what a character’s conditions hide', () => {
+    const captain: CustomTrackingTarget = {
+      scope: CustomTrackingTargetScope.CHARACTER,
+      id: 'character-1',
+      label: 'Kira@ares',
+      publiclyVisible: true,
+      attributes: someAttributes({ level: 10 }),
+    };
+    const hidden = field({
+      id: 'field-2',
+      name: 'Endgame build',
+      required: true,
+      conditions: {
+        match: CustomTrackingConditionMatch.ALL,
+        conditions: [
+          {
+            attribute: CustomTrackingConditionAttribute.LEVEL,
+            minimum: 50,
+            maximum: null,
+          },
+        ],
+      },
+    });
+    const row = (fieldId: string, text: string): CustomTrackingValueEntity =>
+      ({
+        id: `value-${fieldId}`,
+        fieldId,
+        value: { text },
+      }) as unknown as CustomTrackingValueEntity;
+
+    beforeEach(() => {
+      findOwned.mockResolvedValue(captain);
+      loadTree.mockResolvedValue(treeOf(field(), hidden));
+      values.double.find.mockResolvedValue([
+        row('field-1', 'Bellerophon'),
+        row('field-2', 'Beam boat'),
+      ]);
+    });
+
+    it('leaves out the field and its answer', async () => {
+      const record = await service.loadRecord(
+        userId,
+        CustomTrackingTargetScope.CHARACTER,
+        'character-1',
+      );
+
+      expect(JSON.stringify(record)).not.toContain('Endgame build');
+      expect(record.answers.map(answer => answer.fieldId)).toEqual(['field-1']);
+    });
+
+    it('gives the answer back when the character matches again', async () => {
+      findOwned.mockResolvedValue({ ...captain, attributes: someAttributes() });
+
+      const record = await service.loadRecord(
+        userId,
+        CustomTrackingTargetScope.CHARACTER,
+        'character-1',
+      );
+
+      expect(record.answers).toContainEqual(
+        expect.objectContaining({
+          fieldId: 'field-2',
+          fragment: { text: 'Beam boat' },
+        }),
+      );
+    });
+
+    // The hidden Field is required and is neither submitted nor asked for, and
+    // nothing about what it holds is written or removed.
+    it('saves around it, touching nothing it holds', async () => {
+      const record = await service.saveRecord(
+        userId,
+        CustomTrackingTargetScope.CHARACTER,
+        'character-1',
+        [{ fieldId: 'field-1', value: { text: 'Ares' } }],
+      );
+
+      expect(manager.save).toHaveBeenCalledWith(
+        CustomTrackingValueEntity,
+        expect.objectContaining({ fieldId: 'field-1' }),
+      );
+      expect(JSON.stringify(manager.save.mock.calls)).not.toContain('field-2');
+      expect(JSON.stringify(manager.delete.mock.calls)).not.toContain(
+        'field-2',
+      );
+      expect(record.answers.map(answer => answer.fieldId)).toEqual(['field-1']);
+    });
+
+    it('refuses an answer to it', async () => {
+      await expect(
+        service.saveRecord(
+          userId,
+          CustomTrackingTargetScope.CHARACTER,
+          'character-1',
+          [{ fieldId: 'field-2', value: { text: 'Science vessel' } }],
+        ),
+      ).rejects.toThrow(/no such field/);
+    });
+  });
+
   describe('saveRecord', () => {
     const save = (answers: { fieldId: string; value: unknown }[]) =>
       service.saveRecord(userId, scope, 'account-1', answers);
@@ -218,6 +322,7 @@ describe('CustomTrackingValueService', () => {
         id: 'character-1',
         label: 'Kira@ares',
         publiclyVisible: false,
+        attributes: someAttributes(),
       });
 
       await service.saveRecord(

@@ -34,6 +34,7 @@ describe('inherited definition request validation', () => {
       expect(await validate(dto, options)).toEqual([]);
       expect(dto.description).toBeNull();
       expect(dto.publiclyVisible).toBe(false);
+      expect(dto.conditions).toBeNull();
       dto.name = '';
       expect(
         (await validate(dto, options)).map(error => error.property),
@@ -53,6 +54,7 @@ describe('inherited definition request validation', () => {
       expect(absent.name).toBeUndefined();
       expect(absent.description).toBeUndefined();
       expect(absent.publiclyVisible).toBeUndefined();
+      expect(absent.conditions).toBeUndefined();
       const clear = plainToInstance(Dto, {
         description: null,
         publiclyVisible: false,
@@ -70,4 +72,59 @@ describe('inherited definition request validation', () => {
       ).toEqual(expect.arrayContaining(['name', 'publiclyVisible', 'extra']));
     },
   );
+
+  describe('conditions', () => {
+    const problemsWith = async (conditions: unknown): Promise<number> =>
+      (
+        await validate(
+          plainToInstance(UpdateCustomTrackingSectionDto, { conditions }),
+          options,
+        )
+      ).length;
+    const level = { attribute: 'LEVEL', minimum: 1, maximum: 65 };
+    const listed = {
+      attribute: 'CLASS',
+      valueIds: ['5f0c1f0e-3a55-4e0c-9d2f-0f6f3f1c2a11'],
+    };
+    const all = (...conditions: unknown[]): unknown => ({
+      match: 'ALL',
+      conditions,
+    });
+
+    it.each([
+      ['a level range', all(level)],
+      ['a list of values', { match: 'ANY', conditions: [listed] }],
+      ['a level with one end', all({ ...level, maximum: null })],
+      ['none at all', all()],
+      ['their removal', null],
+    ])('accepts %s', async (_name, conditions) => {
+      await expect(problemsWith(conditions)).resolves.toBe(0);
+    });
+
+    it('checks them on creation as well', async () => {
+      const dto = plainToInstance(CreateCustomTrackingTabDto, {
+        name: 'Endgame',
+        conditions: all({ ...level, maximum: 66 }),
+      });
+
+      expect(
+        (await validate(dto, options)).map(error => error.property),
+      ).toEqual(['conditions']);
+    });
+
+    it.each([
+      ['something that is not a set', 'ALL'],
+      ['an unknown way of matching', { match: 'NONE', conditions: [level] }],
+      ['conditions that are not a list', { match: 'ALL', conditions: level }],
+      ['an unknown attribute', all({ ...listed, attribute: 'RANK' })],
+      ['a value that is no identifier', all({ ...listed, valueIds: ['x'] })],
+      ['a level the game does not reach', all({ ...level, maximum: 66 })],
+      ['a level below zero', all({ ...level, minimum: -1 })],
+      ['a level that is not whole', all({ ...level, minimum: 1.5 })],
+      ['more conditions than allowed', all(...new Array(11).fill(level))],
+      ['anything it does not know', all({ ...level, negate: true })],
+    ])('refuses %s', async (_name, conditions) => {
+      await expect(problemsWith(conditions)).resolves.toBe(1);
+    });
+  });
 });

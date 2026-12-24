@@ -6,9 +6,12 @@ import { DataSource } from 'typeorm';
 import { CUSTOM_TRACKING_LIMITS } from '../constants/custom-tracking-limits.constants';
 import { CustomTrackingSectionEntity } from '../entities/custom-tracking-section.entity';
 import { CustomTrackingTabEntity } from '../entities/custom-tracking-tab.entity';
+import { CustomTrackingConditionAttribute } from '../enums/custom-tracking-condition-attribute.enum';
+import { CustomTrackingConditionMatch } from '../enums/custom-tracking-condition-match.enum';
 import { CustomTrackingTargetScope } from '../enums/custom-tracking-target-scope.enum';
 import { CustomTrackingFieldPicture } from '../images/custom-tracking-field-picture.service';
 import {
+  createConditionService,
   createDataSourceDouble,
   createEntityManagerDouble,
   createRepositoryDouble,
@@ -77,6 +80,7 @@ describe('CustomTrackingTabService', () => {
         withdraw,
         describeTabDeletion,
       } as unknown as CustomTrackingCascadeService,
+      createConditionService(),
       createDataSourceDouble(managerDouble.manager) as unknown as DataSource,
     );
   });
@@ -235,6 +239,74 @@ describe('CustomTrackingTabService', () => {
       await expect(
         service.update(userId, 'tab-1', { name: 'Cruisers' }),
       ).rejects.toThrow(ConflictException);
+    });
+  });
+
+  describe('which characters it appears on', () => {
+    const conditions = {
+      match: CustomTrackingConditionMatch.ALL,
+      conditions: [
+        {
+          attribute: CustomTrackingConditionAttribute.LEVEL as const,
+          minimum: 50,
+          maximum: null,
+        },
+      ],
+    };
+
+    it('stores the conditions it was created with', async () => {
+      await service.create(userId, 'section-1', {
+        name: 'Ships',
+        description: null,
+        publiclyVisible: false,
+        conditions,
+      });
+
+      expect(tabs.double.create).toHaveBeenCalledWith(
+        expect.objectContaining({ conditions }),
+      );
+    });
+
+    it('changes them when asked to', async () => {
+      const tab = existing();
+
+      tabs.double.findOne.mockResolvedValue(tab);
+
+      await service.update(userId, 'tab-1', { conditions });
+
+      expect(tab.conditions).toEqual(conditions);
+    });
+
+    it('removes them when asked to', async () => {
+      const tab = existing({ conditions });
+
+      tabs.double.findOne.mockResolvedValue(tab);
+
+      await service.update(userId, 'tab-1', { conditions: null });
+
+      expect(tab.conditions).toBeNull();
+    });
+
+    it('leaves them alone when they are not mentioned', async () => {
+      const tab = existing({ conditions });
+
+      tabs.double.findOne.mockResolvedValue(tab);
+
+      await service.update(userId, 'tab-1', { description: 'Changed' });
+
+      expect(tab.conditions).toBe(conditions);
+    });
+
+    it('refuses them on something tracked for accounts', async () => {
+      findOwnedSection.mockResolvedValue({
+        ...section(),
+        targetScope: CustomTrackingTargetScope.ACCOUNT,
+      } as CustomTrackingSectionEntity);
+      tabs.double.findOne.mockResolvedValue(existing());
+
+      await expect(
+        service.update(userId, 'tab-1', { conditions }),
+      ).rejects.toThrow(/only be set on what you track for characters/);
     });
   });
 

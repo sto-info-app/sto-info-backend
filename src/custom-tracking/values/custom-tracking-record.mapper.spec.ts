@@ -25,6 +25,7 @@ describe('CustomTrackingRecordMapper', () => {
     id: 'account-1',
     label: 'ares',
     publiclyVisible: true,
+    attributes: null,
   };
 
   const sections = (): CustomTrackingSectionNode[] => [
