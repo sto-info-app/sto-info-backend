@@ -125,6 +125,9 @@ server can trust that they were. See
 | Selected options per value                |                50 |
 | Image alternative text                    |    300 characters |
 | Rating maximum                            |        3, 5 or 10 |
+| Conditions per Section, Tab or Field      |                10 |
+| Values listed in one condition            |               100 |
+| Level named in a condition                |           0 to 65 |
 
 The active-plus-deleted ceiling is what actually bounds storage. Deleted
 definitions are kept for the retention period, so a user repeatedly building
@@ -201,6 +204,7 @@ AND Tab is public
 AND Field is public
 AND nothing in that chain is deleted
 AND nothing in that chain is administratively suppressed
+AND the Character meets the conditions of everything in that chain
 ```
 
 A private ancestor suppresses every descendant, whatever the descendant's own
@@ -213,6 +217,45 @@ without altering any lower-level configuration.
 Public DTOs carry only the definition metadata needed to render what is
 visible. Anonymous responses never contain private labels, values, option
 labels, image identifiers or video identifiers.
+
+## Conditions
+
+A Character-scoped Section, Tab or Field may say which Characters it appears
+on. Its `conditions` column is null, meaning all of them, or holds a match of
+`ALL` or `ANY` and up to ten conditions. There are no nested groups. Account
+definitions cannot have conditions; setting one is refused with `400`.
+
+| Attribute      | Tested against                          | How                   |
+| -------------- | --------------------------------------- | --------------------- |
+| `LEVEL`        | `level`                                 | `minimum`, `maximum`  |
+| `CLASS`        | `classId`                               | Any one of `valueIds` |
+| `FACTION`      | `factionId`                             | Any one of `valueIds` |
+| `ALLEGIANCE`   | `generalFactionId`, the general faction | Any one of `valueIds` |
+| `SPECIES`      | `speciesId`                             | Any one of `valueIds` |
+| `SEX`          | `sexId`                                 | Any one of `valueIds` |
+| `RECRUIT_TYPE` | `recruitTypeId`                         | Any one of `valueIds` |
+
+Both ends of a level range are included, and either may be left out. A
+Character with no level or recruit type does not meet a condition on it.
+
+The rule is stated once, in `custom-tracking-condition.utility.ts`.
+**Anything that reads Custom Tracking values for a Character must use
+`CustomTrackingDefinitionTreeService.loadApplicable`, or `conditionsMet`
+itself.** `load` returns everything, and is for the builder.
+
+- A hidden Section or Tab hides everything inside it. One left empty by its
+  contents' conditions is left out too; one nothing was ever put in stays.
+- A hidden Field is no part of the record. The owner's record and the public
+  projection carry neither its definition nor its answer, a save that names it
+  is refused, and it is not required even where it is marked so.
+- Nothing recorded is removed. A save leaves a hidden Field's answer as it was,
+  and it returns when the Character matches again.
+- Its picture cannot be read, replaced or removed. One already being scanned
+  when the Character stopped matching is still stored, and stays hidden.
+- Conditions are sent to their owner's builder only, never publicly.
+
+A lookup value must exist when the condition is saved. One deleted afterwards
+simply never matches.
 
 ## Public reading
 

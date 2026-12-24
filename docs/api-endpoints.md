@@ -1465,8 +1465,27 @@ Create a section.
 
 ### PATCH /custom-tracking/sections/:sectionId
 
-Change a section's name, description or public visibility. The target scope
-cannot be changed.
+Change a section's name, description, public visibility or conditions. The
+target scope cannot be changed.
+
+Sections, tabs and fields in the `CHARACTER` scope take the same optional
+`conditions` when they are created or changed. Null removes them; leaving them
+out of a change keeps them. An `ACCOUNT` one is refused with `400`.
+
+```json
+{
+  "conditions": {
+    "match": "ALL",
+    "conditions": [
+      { "attribute": "LEVEL", "minimum": 50, "maximum": null },
+      { "attribute": "CLASS", "valueIds": ["<uuid>", "<uuid>"] }
+    ]
+  }
+}
+```
+
+The attributes are `CLASS`, `LEVEL`, `FACTION`, `ALLEGIANCE`, `SPECIES`, `SEX`
+and `RECRUIT_TYPE`. See `docs/custom-tracking.md` for how they are applied.
 
 ### GET /custom-tracking/sections/:sectionId/deletion-impact
 
@@ -1552,8 +1571,8 @@ List the caller's STO Accounts or Characters, as somewhere to record against.
 
 ### GET /custom-tracking/scopes/:scope/targets/:targetId/record
 
-Load one record: the definitions applying to it, and everything recorded
-against it so far.
+Load one record: the definitions applying to it, less anything its conditions
+hide, and everything recorded against it so far.
 
 Not gated on the content agreement. A user whose acceptance has been superseded
 keeps full sight of what they have already recorded.
