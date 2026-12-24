@@ -559,6 +559,7 @@ describe('every upload caller, end to end', () => {
           Promise.resolve({ scope: 'ACCOUNT', id: recordId, label: 'a' }),
         whereFor: () => ({ accountId: recordId }),
       } as never,
+      { loadApplicable: jest.fn() } as never,
       {} as never,
       {} as never,
       { enqueue: jest.fn(), flush: jest.fn() } as never,

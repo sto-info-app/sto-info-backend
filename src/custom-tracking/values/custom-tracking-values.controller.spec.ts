@@ -26,6 +26,7 @@ describe('CustomTrackingValuesController', () => {
     id: 'account-1',
     label: 'ares',
     publiclyVisible: true,
+    attributes: null,
   };
 
   const record: CustomTrackingRecord = {

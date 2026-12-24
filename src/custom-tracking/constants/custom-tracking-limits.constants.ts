@@ -54,6 +54,12 @@ export const CUSTOM_TRACKING_LIMITS = {
   MAX_IMAGE_ALT_LENGTH: 300,
   /** Characters in a placeholder shown where a value is empty. */
   MAX_PLACEHOLDER_LENGTH: 100,
+  /** Conditions one Section, Tab or Field may carry. */
+  MAX_CONDITIONS_PER_ITEM: 10,
+  /** Values one condition may list. */
+  MAX_VALUES_PER_CONDITION: 100,
+  /** The highest level a condition may name: the game's own ceiling. */
+  MAX_CONDITION_LEVEL: 65,
 } as const;
 
 /**

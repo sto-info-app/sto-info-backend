@@ -143,6 +143,7 @@ export class CustomTrackingSectionsController {
         name: body.name,
         description: body.description,
         publiclyVisible: body.publiclyVisible,
+        conditions: body.conditions,
       }),
     );
   }

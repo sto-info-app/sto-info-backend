@@ -36,6 +36,8 @@ describe('inherited custom tracking columns', () => {
       expect(column('description')?.isNullable).toBe(true);
       expect(column('description')?.length).toBe('500');
       expect(column('publiclyVisible')?.default).toBe(false);
+      expect(column('conditions')?.type).toBe('jsonb');
+      expect(column('conditions')?.isNullable).toBe(true);
       expect(column('suppressedAt')?.isNullable).toBe(true);
       expect(column('suppressedByUserId')?.isNullable).toBe(true);
       expect(metadata.createDateColumn?.propertyName).toBe('createdAt');

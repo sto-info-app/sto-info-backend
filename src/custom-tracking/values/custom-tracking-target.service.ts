@@ -6,6 +6,8 @@ import { IsNull, Repository } from 'typeorm';
 import { AccountEntity } from 'src/sto/account/entities/account.entity';
 import { CharacterEntity } from 'src/sto/character/entities/character.entity';
 
+import { CustomTrackingCharacterAttributes } from '../conditions/custom-tracking-condition.interface';
+import { characterAttributes } from '../conditions/custom-tracking-condition.utility';
 import { CustomTrackingTargetScope } from '../enums/custom-tracking-target-scope.enum';
 
 /**
@@ -24,6 +26,8 @@ export interface CustomTrackingTarget {
   label: string;
   /** Whether the record itself is publicly visible. */
   publiclyVisible: boolean;
+  /** What conditions are tested against, or null for an Account. */
+  attributes: CustomTrackingCharacterAttributes | null;
 }
 
 /**
@@ -212,6 +216,7 @@ export class CustomTrackingTargetService {
       id: account.id,
       label: account.handle,
       publiclyVisible: account.publiclyVisible,
+      attributes: null,
     };
   }
 
@@ -231,6 +236,7 @@ export class CustomTrackingTargetService {
       id: character.id,
       label: character.fullHandle,
       publiclyVisible: character.publiclyVisible,
+      attributes: characterAttributes(character),
     };
   }
 }

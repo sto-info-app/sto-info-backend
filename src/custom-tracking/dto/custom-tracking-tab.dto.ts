@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 
+import { CustomTrackingConditionSetDto } from './custom-tracking-condition.dto';
 import {
   CreateCustomTrackingDefinitionDto,
   UpdateCustomTrackingDefinitionDto,
@@ -45,4 +46,11 @@ export class CustomTrackingTabDto {
     description: 'Whether an administrator has suppressed it from public view.',
   })
   suppressed: boolean;
+
+  @ApiProperty({
+    description: 'Which characters it appears on, or null for all of them.',
+    nullable: true,
+    type: CustomTrackingConditionSetDto,
+  })
+  conditions: CustomTrackingConditionSetDto | null;
 }

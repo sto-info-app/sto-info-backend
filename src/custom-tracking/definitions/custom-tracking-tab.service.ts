@@ -3,6 +3,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 
 import { DataSource, IsNull, Repository } from 'typeorm';
 
+import { CustomTrackingConditionSetInput } from '../conditions/custom-tracking-condition.interface';
+import { CustomTrackingConditionService } from '../conditions/custom-tracking-condition.service';
 import { CUSTOM_TRACKING_LIMITS } from '../constants/custom-tracking-limits.constants';
 import { CustomTrackingSectionEntity } from '../entities/custom-tracking-section.entity';
 import { CustomTrackingTabEntity } from '../entities/custom-tracking-tab.entity';
@@ -22,6 +24,8 @@ export interface CustomTrackingTabInput {
   name: string;
   description: string | null;
   publiclyVisible: boolean;
+  /** Which characters it appears on. Absent or null means all of them. */
+  conditions?: CustomTrackingConditionSetInput | null;
 }
 
 /** What a caller may change about an existing Tab. */
@@ -47,6 +51,7 @@ export class CustomTrackingTabService {
    * @param _sections - Establishes ownership through the owning Section.
    * @param _support - The rules every level of the hierarchy shares.
    * @param _cascade - Marks a branch of the hierarchy as deleted.
+   * @param _conditions - Checks which characters it is to appear on.
    * @param _dataSource - Opens the transaction a cascade or reorder needs.
    */
   constructor(
@@ -55,6 +60,7 @@ export class CustomTrackingTabService {
     private readonly _sections: CustomTrackingSectionService,
     private readonly _support: CustomTrackingDefinitionSupportService,
     private readonly _cascade: CustomTrackingCascadeService,
+    private readonly _conditions: CustomTrackingConditionService,
     private readonly _dataSource: DataSource,
   ) {}
 
@@ -166,6 +172,10 @@ export class CustomTrackingTabService {
         nameNormalized,
         description: input.description,
         publiclyVisible: input.publiclyVisible,
+        conditions: await this._conditions.validate(
+          section.targetScope,
+          input.conditions,
+        ),
         orderIndex: await this._support.nextOrderIndex(this._tabRepository, {
           sectionId: section.id,
         }),
@@ -215,6 +225,13 @@ export class CustomTrackingTabService {
 
     if (changes.publiclyVisible !== undefined) {
       tab.publiclyVisible = changes.publiclyVisible;
+    }
+
+    if (changes.conditions !== undefined) {
+      tab.conditions = await this._conditions.validate(
+        (await this.sectionOf(userId, tab)).targetScope,
+        changes.conditions,
+      );
     }
 
     return this._tabRepository.save(tab);

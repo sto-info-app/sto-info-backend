@@ -12,6 +12,7 @@ import {
 import { CUSTOM_TRACKING_LIMITS } from '../constants/custom-tracking-limits.constants';
 import { CustomTrackingEmptyMode } from '../enums/custom-tracking-empty-mode.enum';
 import { CustomTrackingFieldType } from '../enums/custom-tracking-field-type.enum';
+import { CustomTrackingConditionSetDto } from './custom-tracking-condition.dto';
 import {
   CreateCustomTrackingDefinitionDto,
   UpdateCustomTrackingDefinitionDto,
@@ -189,6 +190,13 @@ export class CustomTrackingFieldDto {
     description: 'Whether an administrator has suppressed it from public view.',
   })
   suppressed: boolean;
+
+  @ApiProperty({
+    description: 'Which characters it appears on, or null for all of them.',
+    nullable: true,
+    type: CustomTrackingConditionSetDto,
+  })
+  conditions: CustomTrackingConditionSetDto | null;
 
   @ApiProperty({
     description: 'The answers it offers, for the types that draw from a list.',

@@ -116,6 +116,7 @@ export class CustomTrackingFieldsController {
         name: body.name,
         description: body.description,
         publiclyVisible: body.publiclyVisible,
+        conditions: body.conditions,
         required: body.required,
         ownerEmptyMode: body.ownerEmptyMode,
         publicEmptyMode: body.publicEmptyMode,

@@ -104,6 +104,7 @@ export class CustomTrackingTabsController {
         name: body.name,
         description: body.description,
         publiclyVisible: body.publiclyVisible,
+        conditions: body.conditions,
       }),
     );
   }

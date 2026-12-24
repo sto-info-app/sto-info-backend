@@ -10,17 +10,24 @@ import { AssetWithdrawalService } from 'src/file-assets/services/asset-withdrawa
 import { ImageIngressService } from 'src/file-assets/services/image-ingress.service';
 
 import { CUSTOM_TRACKING_IMAGE_SPECS } from '../constants/custom-tracking-image.constants';
+import { CustomTrackingSectionNode } from '../definitions/custom-tracking-definition-tree.service';
 import { CustomTrackingFieldService } from '../definitions/custom-tracking-field.service';
 import { CustomTrackingFieldEntity } from '../entities/custom-tracking-field.entity';
 import { CustomTrackingImageValueEntity } from '../entities/custom-tracking-image-value.entity';
 import { CustomTrackingValueEntity } from '../entities/custom-tracking-value.entity';
+import { CustomTrackingConditionAttribute } from '../enums/custom-tracking-condition-attribute.enum';
+import { CustomTrackingConditionMatch } from '../enums/custom-tracking-condition-match.enum';
 import { CustomTrackingFieldType } from '../enums/custom-tracking-field-type.enum';
 import { CustomTrackingImageCleanupReason } from '../enums/custom-tracking-image-cleanup-reason.enum';
 import { CustomTrackingImageShape } from '../enums/custom-tracking-image-shape.enum';
 import { CustomTrackingTargetScope } from '../enums/custom-tracking-target-scope.enum';
 import { CustomTrackingObservabilityService } from '../observability/custom-tracking-observability.service';
 import { CustomTrackingImageCleanupService } from '../retention/custom-tracking-image-cleanup.service';
-import { createRepositoryDouble } from '../testing/custom-tracking-test.doubles';
+import {
+  createRepositoryDouble,
+  createTreeDouble,
+  someAttributes,
+} from '../testing/custom-tracking-test.doubles';
 import {
   CustomTrackingTarget,
   CustomTrackingTargetService,
@@ -35,6 +42,7 @@ describe('CustomTrackingImageService', () => {
     id: 'account-1',
     label: 'ares',
     publiclyVisible: true,
+    attributes: null,
   };
 
   let service: CustomTrackingImageService;
@@ -42,6 +50,7 @@ describe('CustomTrackingImageService', () => {
     typeof createRepositoryDouble<CustomTrackingImageValueEntity>
   >;
   let findOwnedField: jest.Mock<() => Promise<CustomTrackingFieldEntity>>;
+  let loadTree: jest.Mock<() => Promise<CustomTrackingSectionNode[]>>;
   let findOwnedTarget: jest.Mock<() => Promise<CustomTrackingTarget>>;
   let accept: jest.Mock<() => Promise<AcceptedAsset>>;
   let withdrawSlot: jest.Mock<(...args: unknown[]) => Promise<unknown>>;
@@ -81,6 +90,9 @@ describe('CustomTrackingImageService', () => {
     findOwnedTarget = jest
       .fn<() => Promise<CustomTrackingTarget>>()
       .mockResolvedValue(target);
+    loadTree = jest
+      .fn<() => Promise<CustomTrackingSectionNode[]>>()
+      .mockResolvedValue([]);
     accept = jest
       .fn<() => Promise<AcceptedAsset>>()
       .mockResolvedValue({ assetId: 'asset-1', status: 'SCANNING' });
@@ -121,6 +133,7 @@ describe('CustomTrackingImageService', () => {
             ? { accountId: t.id }
             : { characterId: t.id },
       } as unknown as CustomTrackingTargetService,
+      createTreeDouble(loadTree),
       { accept } as unknown as ImageIngressService,
       { withdrawSlot } as unknown as AssetWithdrawalService,
       {
@@ -323,6 +336,7 @@ describe('CustomTrackingImageService', () => {
         id: 'character-1',
         label: 'Kira@ares',
         publiclyVisible: false,
+        attributes: someAttributes(),
       });
 
       await service.publish({
@@ -438,6 +452,80 @@ describe('CustomTrackingImageService', () => {
       findOwnedTarget.mockRejectedValue(new NotFoundException());
 
       await expect(find()).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe('a field a character’s conditions hide', () => {
+    const scope = CustomTrackingTargetScope.CHARACTER;
+    const conditioned = (): CustomTrackingFieldEntity =>
+      field({
+        targetScope: scope,
+        conditions: {
+          match: CustomTrackingConditionMatch.ALL,
+          conditions: [
+            {
+              attribute: CustomTrackingConditionAttribute.LEVEL,
+              minimum: 50,
+              maximum: null,
+            },
+          ],
+        },
+      });
+    const captainAt = (level: number): void => {
+      findOwnedTarget.mockResolvedValue({
+        scope,
+        id: 'character-1',
+        label: 'Kira@ares',
+        publiclyVisible: true,
+        attributes: someAttributes({ level }),
+      });
+    };
+
+    beforeEach(() => {
+      findOwnedField.mockResolvedValue(conditioned());
+      loadTree.mockResolvedValue([
+        {
+          section: { id: 'section-1' },
+          tabs: [
+            {
+              tab: { id: 'tab-1' },
+              fields: [{ field: conditioned(), options: [] }],
+            },
+          ],
+        } as unknown as CustomTrackingSectionNode,
+      ]);
+      captainAt(10);
+    });
+
+    it('takes no picture', async () => {
+      await expect(upload()).rejects.toThrow(NotFoundException);
+      expect(accept).not.toHaveBeenCalled();
+    });
+
+    it('does not report the picture it is keeping', async () => {
+      await expect(
+        service.find(userId, 'field-1', scope, 'character-1'),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('does not let the picture it is keeping be removed', async () => {
+      await expect(
+        service.remove(userId, 'field-1', scope, 'character-1'),
+      ).rejects.toThrow(NotFoundException);
+      expect(transaction).not.toHaveBeenCalled();
+    });
+
+    // Refusing here would delete a picture its owner chose, because the scan
+    // took longer than the change that hid the Field.
+    it('keeps a picture that was already being scanned', async () => {
+      await expect(publish()).resolves.toBeNull();
+      expect(manager.save).toHaveBeenCalled();
+    });
+
+    it('takes a picture once the character matches', async () => {
+      captainAt(50);
+
+      await expect(upload()).resolves.toMatchObject({ assetId: 'asset-1' });
     });
   });
 

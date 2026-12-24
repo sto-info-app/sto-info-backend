@@ -1,8 +1,15 @@
 import { jest } from '@jest/globals';
-import { EntityManager, Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 
 import { StorytimeOrderingService } from '../../storytime/shared/storytime-ordering.service';
+import { CustomTrackingCharacterAttributes } from '../conditions/custom-tracking-condition.interface';
+import { CustomTrackingConditionService } from '../conditions/custom-tracking-condition.service';
+import { applicableSections } from '../conditions/custom-tracking-condition.utility';
 import { CustomTrackingDefinitionSupportService } from '../definitions/custom-tracking-definition-support.service';
+import {
+  CustomTrackingDefinitionTreeService,
+  CustomTrackingSectionNode,
+} from '../definitions/custom-tracking-definition-tree.service';
 import { CustomTrackingObservabilityService } from '../observability/custom-tracking-observability.service';
 
 /**
@@ -134,5 +141,62 @@ export function createSupportService(): {
       } as unknown as CustomTrackingObservabilityService,
     ),
     limitReached,
+  };
+}
+
+/**
+ * A definition tree whose loading is stood in for and whose conditions are not.
+ *
+ * What a condition hides is decided by the real rule, so a test handing over a
+ * hierarchy with conditions in it sees what a reader would.
+ *
+ * @param load - What stands in for reading the hierarchy.
+ * @returns Something shaped like the tree service.
+ */
+export function createTreeDouble(
+  load: (...args: unknown[]) => Promise<CustomTrackingSectionNode[]>,
+): CustomTrackingDefinitionTreeService {
+  return {
+    load,
+    loadApplicable: async (
+      userId: string,
+      target: {
+        scope: unknown;
+        attributes: CustomTrackingCharacterAttributes | null;
+      },
+    ) =>
+      applicableSections(await load(userId, target.scope), target.attributes),
+  } as unknown as CustomTrackingDefinitionTreeService;
+}
+
+/**
+ * A real condition service with no lookup tables behind it.
+ *
+ * Enough for conditions on level, which look nothing up.
+ *
+ * @returns The service.
+ */
+export function createConditionService(): CustomTrackingConditionService {
+  return new CustomTrackingConditionService({} as DataSource);
+}
+
+/**
+ * What conditions test, for a level 65 Character with a recruit type.
+ *
+ * @param overrides - Whatever the test actually cares about.
+ * @returns The attributes.
+ */
+export function someAttributes(
+  overrides: Partial<CustomTrackingCharacterAttributes> = {},
+): CustomTrackingCharacterAttributes {
+  return {
+    level: 65,
+    classId: 'tactical',
+    factionId: 'starfleet',
+    generalFactionId: 'federation',
+    speciesId: 'human',
+    sexId: 'female',
+    recruitTypeId: 'delta',
+    ...overrides,
   };
 }
