@@ -70,9 +70,9 @@
     "prepare": "husky"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1196.0",
-    "@aws-sdk/client-secrets-manager": "^3.1196.0",
-    "@aws-sdk/client-sesv2": "^3.1196.0",
+    "@aws-sdk/client-s3": "^3.1197.0",
+    "@aws-sdk/client-secrets-manager": "^3.1197.0",
+    "@aws-sdk/client-sesv2": "^3.1197.0",
     "@nestjs-modules/mailer": "^4.0.0",
     "@nestjs/bullmq": "^12.1.0",
     "@nestjs/common": "^12.7.6",
@@ -91,7 +91,7 @@
     "@socket.io/redis-adapter": "^8.3.0",
     "axios": "^1.23.0",
     "bcrypt": "^6.0.0",
-    "bullmq": "^6.9.1",
+    "bullmq": "^6.9.2",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
     "cross-env": "^10.1.0",
@@ -151,7 +151,7 @@
     "rimraf": "^6.1.6",
     "socket.io-client": "^4.8.4",
     "supertest": "^7.3.2",
-    "ts-jest": "^29.4.15",
+    "ts-jest": "^29.4.16",
     "ts-node": "^10.9.2",
     "tsconfig-paths": "^4.2.0",
     "typescript": "^6.0.3"
