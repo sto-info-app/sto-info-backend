@@ -155,7 +155,7 @@ Documentation is in [docs/](docs/).
 
 ### Prerequisites
 
-- Node.js 24.22.3 or later 24.x (pinned in `.nvmrc`; 24.22.3 is the November 2026 security release)
+- Node.js 24.24.0 or later 24.x (pinned in `.nvmrc`; 24.24.0 is the December 2026 security release)
 - npm 11.x (bundled with Node.js 24)
 - PostgreSQL 18
 - Redis 7.x
