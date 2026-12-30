@@ -25,16 +25,17 @@ Current overrides in `package.json`:
   "minimatch@>=7.0.0 <11.0.10": "^11.0.10",
   "typed-rest-client": {
     "qs": "^6.17.1"
-  },
-  "ws@>=8.0.0 <8.23.0": "^8.23.1"
+  }
 }
 ```
 
-Re-checked on **2026-12-23**, when the `domutils` entry was added for six advisories published the day before. Each of the five entries was confirmed by removing it, resolving the tree again and re-auditing: without `domutils` the production audit reports all six `domutils` advisories, two of them high. Without `glob` it reports GHSA-3g3m-2fjr-6pw4 and GHSA-qxr8-q827-836c in the production tree too. The full audit also needs `minimatch` (GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4), `qs` (its four advisories, still under `@stryker-mutator/core@10.2.0`) and `ws` (GHSA-37g9-w4hg-h9qr). With all five in place, `npm audit --omit=dev` and the full `npm audit` both report nothing at any severity.
+Re-checked on **2026-12-29**. Each entry was removed in turn, the tree resolved again and re-audited. Four are still needed: without `domutils` the production audit reports its advisories (high), and the full audit also needs `glob` (GHSA-3g3m-2fjr-6pw4 and GHSA-qxr8-q827-836c), `minimatch` (GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4) and `qs` (its four advisories, still under `@stryker-mutator/core@10.3.0` → `typed-rest-client@2.3.1`). The `ws` entry was removed: `engine.io-client@6.6.9`, published on 2026-12-11, asks for `ws@^8.23.0`, and with the lock file updated to it every copy resolves to `ws@8.23.4` without the override (see [Recently Removed Overrides](#recently-removed-overrides)). With the four in place, `npm audit --omit=dev` and the full `npm audit` both report nothing at any severity.
+
+On **2026-12-23**, when the `domutils` entry was added for six advisories published the day before, each of the then five entries was confirmed by removing it, resolving the tree again and re-auditing: without `domutils` the production audit reports all six `domutils` advisories, two of them high. Without `glob` it reports GHSA-3g3m-2fjr-6pw4 and GHSA-qxr8-q827-836c in the production tree too. The full audit also needs `minimatch` (GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4), `qs` (its four advisories, still under `@stryker-mutator/core@10.2.0`) and `ws` (GHSA-37g9-w4hg-h9qr). With all five in place, `npm audit --omit=dev` and the full `npm audit` both report nothing at any severity.
 
 On **2026-12-09**, when the `minimatch` entry was raised for a third advisory, each of the then four entries was confirmed the same way: without `glob` the audit reports GHSA-3g3m-2fjr-6pw4, GHSA-qxr8-q827-836c and GHSA-c6wh-w8c3-cv3g, without `minimatch` GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4 and GHSA-3924-r96c-gp9w, without `qs` its four advisories, and without `ws` GHSA-37g9-w4hg-h9qr. `npm audit --omit=dev` and the full `npm audit` both report nothing at any severity. The `deepmerge` advisory (GHSA-gcqx-w48m-w2h4) the full audit used to report was withdrawn on 2026-11-16, see [SECURITY.md](../SECURITY.md#known-dependency-advisory-follow-up).
 
-The `glob`, `minimatch` and `ws` keys carry a version range, so each applies only to copies inside its advisories and leaves patched copies alone. Once every consumer asks for a fixed release the key matches nothing and can be deleted. The `glob` and `minimatch` keys move a dependency across a major version from what its parent declared, so `npm run lint`, `npm run build`, the full test suite with coverage and `npm run test:fuzz` were run against them on 2026-11-13. Two more advisories published on 2026-12-01 reach past their old upper bounds, so on 2026-12-02 the keys were widened from `<14.0.2` and `<11.0.1` to `<14.0.6` and `<11.0.8`. The forced releases were already patched, so nothing installed changed. On 2026-12-09 the `minimatch` key was widened again, from `<11.0.8` to `<11.0.10`, and its floor raised to `^11.0.10`, for GHSA-3924-r96c-gp9w. This time the installed tree did change: `@nestjs/cli` exact-pins `minimatch@11.0.9`, which sat inside the new advisory, and every copy now resolves to `11.0.12`.
+The `glob` and `minimatch` keys carry a version range, so each applies only to copies inside its advisories and leaves patched copies alone. Once every consumer asks for a fixed release the key matches nothing and can be deleted. The `glob` and `minimatch` keys move a dependency across a major version from what its parent declared, so `npm run lint`, `npm run build`, the full test suite with coverage and `npm run test:fuzz` were run against them on 2026-11-13. Two more advisories published on 2026-12-01 reach past their old upper bounds, so on 2026-12-02 the keys were widened from `<14.0.2` and `<11.0.1` to `<14.0.6` and `<11.0.8`. The forced releases were already patched, so nothing installed changed. On 2026-12-09 the `minimatch` key was widened again, from `<11.0.8` to `<11.0.10`, and its floor raised to `^11.0.10`, for GHSA-3924-r96c-gp9w. This time the installed tree did change: `@nestjs/cli` exact-pins `minimatch@11.0.9`, which sat inside the new advisory, and every copy now resolves to `11.0.12`.
 
 #### `glob`
 
@@ -79,20 +80,6 @@ npm view @stryker-mutator/core@latest dependencies.typed-rest-client
 npm view typed-rest-client@2 dependencies.qs
 ```
 
-#### `ws`
-
-- **Vulnerability**: [GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr) (published 2026-12-01) — a flood of pings fills memory with unbounded automatic pong replies (denial of service). High. Covers `ws` `8.0.0` to `8.22.x`; fixed in `8.23.0`.
-- **Production tree, fixed by updating**: `socket.io@4.8.4` reached it through `engine.io@6.6.12` and `socket.io-adapter@2.5.8`, both of which took `ws@~8.21.0`. `engine.io@6.6.13` and `socket.io-adapter@2.5.9` moved to `ws@^8.23.0`, and the lock file was updated to them on 2026-12-02. The production audit gate passes on that update alone, without the override.
-- **Root cause of the override**: development tree only. The test suite's `socket.io-client@4.8.4` → `engine.io-client@6.6.8`, the newest release, still pins `ws@~8.21.0`, and `npm audit fix --force` only offers to downgrade `socket.io-client` to `4.2.0`.
-- **Override**: `"ws@>=8.0.0 <8.23.0": "^8.23.1"`, added 2026-12-02. It lifts that copy to the same `ws@8.23.1` the server uses, so the full `npm audit` is clean too. It moves `engine.io-client` from the `8.21` minor it declares to `8.23`; the full `npm run verify` was run against it on 2026-12-02.
-
-**When it can be removed**: when `engine.io-client` allows `ws@>=8.23.0`. Check with:
-
-```sh
-npm view engine.io-client@latest dependencies.ws
-npm ls ws
-```
-
 #### `domutils`
 
 - **Vulnerabilities**: six advisories published on 2026-12-22, all fixed in `4.1.0` and none in any `3.x` release. Two are high: [GHSA-42h4-gpjh-8xhf](https://github.com/advisories/GHSA-42h4-gpjh-8xhf) (`removeSubsets()` uses excessive CPU on deeply nested or wide documents; covers `1.3.0` to `4.0.2`) and [GHSA-67qx-9g9r-35qr](https://github.com/advisories/GHSA-67qx-9g9r-35qr) (nested feed items multiply media objects in `getFeed()`; `2.8.0` to `4.0.2`). Four are moderate, all about deeply nested documents: [GHSA-qx47-vpjg-465w](https://github.com/advisories/GHSA-qx47-vpjg-465w) (`find()` and `findAll()` take quadratic time; `3.1.0` to `4.0.2`), [GHSA-f3vc-4w2g-4762](https://github.com/advisories/GHSA-f3vc-4w2g-4762) (text extraction overflows the call stack; `1.1.0` to `4.0.2`), [GHSA-5pwf-qwq7-cwxj](https://github.com/advisories/GHSA-5pwf-qwq7-cwxj) (`findOne()`, `existsOne()` and `getElementById()` overflow the call stack; `1.0.0` to `4.0.2`) and [GHSA-pvqx-4ghw-x6gp](https://github.com/advisories/GHSA-pvqx-4ghw-x6gp) (comparing node positions takes quadratic time; `1.5.0` to `4.0.2`).
@@ -107,6 +94,16 @@ npm ls ws
 npm view html-to-text@latest dependencies.htmlparser2
 npm ls domutils
 ```
+
+#### `nodemailer@11` (2026-12-29)
+
+`nodemailer` moved from `10.6.11` to `11.4.1`. There is no 10.x release after `10.6.11`, and three advisories are fixed only in 11.x:
+
+- **GHSA-7pv9-32cg-2c45**, fixed in `11.3.1` (2026-12-26): an SMTP connection URL could make Nodemailer run a command. Versions `3.0.0` to `11.3.0` are affected. On 2026-12-29 GitHub's advisory database did not list it yet, so neither Dependabot nor `npm audit` reports it; the source is the Nodemailer release notes.
+- **GHSA-6jq5-7362-344c**, fixed in `11.2.0`: a malicious SMTP server can block the event loop during CRAM-MD5 authentication.
+- `11.0.0` replaced the address parser, so a malformed value can no longer be read as an address at a different domain from the one the application checked. `10.6.11` fixed the known cases, and 11.0.0 removes the cause.
+
+**Exposure** was low on 10.x. The backend sends through the SES transport with an options object (`MailModule`), never an SMTP URL or SMTP authentication, and it validates addresses before sending. **What changed for the backend**: 11.x refuses malformed addresses and fails a send whose sender is invalid (`EENVELOPE`). The backend builds senders as `"Name" <address>` from configured addresses, which 11.x accepts unchanged. The 11.3 change to the `list` option doesn't apply, because the one-click `List-Unsubscribe` headers are set through `headers`. `@nestjs-modules/mailer@4` declares `nodemailer >=8.0.5`. The mail specs, the full suite with coverage, `npm run test:fuzz`, lint and the build were run against `11.4.1` on 2026-12-29.
 
 #### `@nestjs-modules/mailer@4` and SendGrid removed (2026-10-27)
 
@@ -242,7 +239,9 @@ What the cutover did and did not involve:
 - `@nestjs/cli@12` builds with plain `tsc` (it no longer bundles webpack);
   `nest-cli.json` declares no builder, so nothing changed for `npm run build`.
 
-#### TypeScript compatibility gate (re-checked 2026-11-24)
+#### TypeScript compatibility gate (re-checked 2026-12-29)
+
+On 2026-12-29 `typescript@7.1.2` is the latest release, and all three blockers below still hold: `ts-jest@29.4.16` declares `typescript >=4.3 <7`, `@nestjs/cli@12.1.0` depends on `typescript ~6.0.2`, and `@typescript-eslint/parser@8.79.0` declares `<6.1.0`.
 
 `typescript@7.0.2` is published, but the backend stays on `^6.0.3`. TypeScript
 7 no longer ships the JavaScript compiler API (its package exports only
@@ -279,6 +278,16 @@ npm view ts-jest@latest peerDependencies.typescript
 npm view @nestjs/cli@latest dependencies.typescript
 npm view @typescript-eslint/parser@latest peerDependencies.typescript
 ```
+
+#### `fast-check` stays on 4.x (checked 2026-12-29)
+
+`fast-check@5.0.1` is published (Dependabot PR #1192), but the fuzz specs stay on `^4.11.1`. 5.x is not a security release, and moving to it means more than a version bump:
+
+- `fc.assert` always returns a promise in 5.x. Forty of the backend's 49 `fc.assert` calls are not awaited, so a failing property would no longer fail its test until each is awaited.
+- 5.x ships no CommonJS bundle, and its type declarations aren't found under the default `moduleResolution` that the backend's `"module": "commonjs"` tsconfig implies. The guide asks for `nodenext` or `bundler`.
+- Several runner options move into plugins, and the 5.x migration guide recommends its codemods (`@fast-check/codemod`).
+
+**When to retry**: as a change of its own. Await every `fc.assert`, settle the module resolution for the spec tsconfig, then run `npm run test:fuzz` and the full suite.
 
 #### Unused dependencies removed (2026-09-03)
 
@@ -383,6 +392,12 @@ Affected files: [src/common/http/request-id.middleware.ts](../src/common/http/re
 and its spec (whose `jest.mock('crypto', ...)` became `jest.mock('node:crypto', ...)`).
 
 #### Recently Removed Overrides
+
+Override removed on **2026-12-29** during the dependency refresh:
+
+| Override             | Previously forced | Resolves to without the override | Reason for removal                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| -------------------- | ----------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ws@>=8.0.0 <8.23.0` | `^8.23.1`         | `ws@8.23.4`, one copy            | Added 2026-12-02 for [GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr) (high; unbounded pong replies to a ping flood), because the test suite's `socket.io-client@4.8.4` → `engine.io-client@6.6.8` pinned `ws@~8.21.0`. The server side (`engine.io`, `socket.io-adapter`) had already moved to `ws@^8.23.0`. `engine.io-client@6.6.9` (2026-12-11) asks for `ws@^8.23.0` as well, so `npm ls ws` shows the single `8.23.4` copy with the entry deleted and `npm audit` stays clean. |
 
 Override removed on **2026-11-13** during the dependency refresh:
 
